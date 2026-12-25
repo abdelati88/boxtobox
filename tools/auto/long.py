@@ -4,6 +4,7 @@ Every finished step is saved at once in jobs/made/week-notes/<week>/, so a usage
 Nothing here is believed: each part goes through the same checks as a Short (numbers, names, the drawing, a fact check).
 """
 import datetime
+import itertools
 import json
 import os
 import re
@@ -266,15 +267,16 @@ def fill(lines):
     return [dict(x, goal=x.get('goal') or 0, **{'from': x.get('from') or 'start', 'to': x.get('to') or x.get('from') or 'start'}) if x.get('poster') else x for x in lines]
 
 
-def write_frame(goals, plan, chapters, week, w=GOAL_WORDS, facts=None, credit=match.CREDIT):
+def write_frame(goals, plan, chapters, week, w=GOAL_WORDS, facts=None, credit=match.CREDIT, but=OK):
     moves = [c['pack']['sets'][0] for c in chapters]
     facts = facts or '\n'.join(f'GOAL {k + 1}: {g.goal["full"]}, {g.score["after"]}\n{g.text}' for k, g in enumerate(goals))
     allowed = set().union(*(g.allowed for g in goals)) | set(range(6))
     sounds = {n: s for c in chapters for n, s in c['pack'].get('sounds', {}).items()}
-    out = {}
+    out, turn = {}, itertools.count()
 
     def check(a):
-        q, bad = {name: writer.story(dict(lines=a[name]))['lines'] for name in ('opening', 'end')}, []
+        now = next(turn)
+        q, bad = {name: writer.story(dict(lines=a[name]), turn=now)['lines'] for name in ('opening', 'end')}, []
         for name, lo, hi, number in (('opening', 38, 78, 1), ('end', 52, 112, GOALS + 2)):
             lines, where = q[name], f'{name}, '
             n = words(lines)
@@ -295,7 +297,7 @@ def write_frame(goals, plan, chapters, week, w=GOAL_WORDS, facts=None, credit=ma
             return bad
         for name, n in (('opening', 1), ('end', GOALS + 2)):
             lines = fill(q[name])
-            story = dict(names=True, lines=lines)
+            story = dict(names=True, lines=lines, round=now)
             if name == 'end':
                 own = [i for i, x in enumerate(lines, 1) if not x.get('poster')]
                 story.update(list=[dict(text=chapters[k]['story']['note'], line=i) for k, i in enumerate(own)], list_to=f'{own[-1] + 1}:start-0.1')
@@ -304,7 +306,7 @@ def write_frame(goals, plan, chapters, week, w=GOAL_WORDS, facts=None, credit=ma
             except Bad as e:
                 bad.append(f'{name}: {e}')
         if not bad:
-            bad = [f'{name}, {b}' for name in ('opening', 'end') for b in writer.fact_check(name, q[name], facts, OK)]
+            bad = [f'{name}, {b}' for name in ('opening', 'end') for b in writer.fact_check(name, q[name], facts, but)]
         return bad
     loop('opening and end', frame_prompt(goals, plan, chapters, w), FRAME, check, 6)
     return out

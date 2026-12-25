@@ -25,6 +25,7 @@ import speak
 import stage
 import topic
 import watch
+import wide
 import wiki
 import writer
 from common import BAR, save
@@ -191,9 +192,24 @@ class Long(unittest.TestCase):
             self.assertIn('example', p['credit'])
         self.assertEqual([(s['a'], s['text'], s['sub']) for s in parts[3]['show'] if s['k'] == 'card'], [('3', 'Behind his back', 'Chelsea: build-up')])
         self.assertEqual([x['text'] for x in next(s for s in parts[-1]['show'] if s['k'] == 'list')['items']], ['Wait for the press'] * 5)
+        checks = [p for t, p, _ in asked if 'check' in t]
+        self.assertEqual([len(checks), sum('ONE EXAMPLE' in p for p in checks)], [5, 5])                 # parts 3, 4 and 5 after the pause, the opening and the end
         first = next(p for t, p, _ in asked if 'opening' in t)
         self.assertIn('PART 0 (chapter 1): The bait. Lesson: "Wait for the press"', first)
         self.assertNotIn('GOAL 0', first)
+
+    def test_the_whole_pitch_from_above(self):
+        """A part about a full-back who runs from one box to the other: the look back shows the whole way, and the camera stands still while arrows are drawn."""
+        with open(os.path.join(ROOT, 'tests', 'data', 'topic_rodri_part.json'), encoding='utf-8') as f:
+            q = nulls(json.load(f), topic.CHAPTER)
+        brain.fits(q, topic.CHAPTER)
+        t = topic.Topic(dict(facts=['Barcelona have ten men, Rodri stands between García and Cubarsí, 10 of 11 long balls arrive, and Cancelo, Koundé, Pedri and Raphinha play'], pages=[], label='Rodri at Barcelona', club=None, opponent=None))
+        story = writer.story(q, True)
+        self.assertEqual(long.check_chapter(0, False)(story) + writer.check_numbers(story['lines'], t.allowed) + t.check_people(story), [])
+        m = t.move(story)
+        p = wide.make('goal', story, [m], dict(id='week-x-2', kind='part', credit='x', sounds={}), card=dict(number='1', text='The empty place', sub='x'), note=q['note'], tag='1 / 5', least=long.LEAST['goal'])
+        self.assertEqual(wide.audit(p, wide.SECONDS['goal']), [])
+        self.assertTrue(all(isinstance(k, list) for k in p['shots'][-1]['cam']))
 
     def test_a_pause_loses_nothing(self):
         self.stop_at = 'chapter 3'

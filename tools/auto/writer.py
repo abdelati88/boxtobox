@@ -24,7 +24,7 @@ LINE = obj(text=TEXT, say=maybe(TEXT), **{'from': TEXT}, to=TEXT, sync=arr(obj(w
 STORY = dict(slug=TEXT, title=TEXT, why=TEXT, lesson=TEXT, hashtags=arr(TEXT, 1, 2), goal_after=WHOLE, lines=arr(LINE, 6, 9))
 PERSON = obj(id=TEXT, name=TEXT, ipa=maybe(TEXT), team=one_of('att', 'def'), pos=TEXT)
 STEP = obj(who=TEXT, do=one_of(*rebuild.PASS, *rebuild.CARRY, *rebuild.SHOT), at=PLACE, to=maybe(PLACE), first_time=YES, wait=NUMBER, end=maybe(TEXT))
-MOVE = dict(phase=one_of('settled', 'counter'), back_line_att=WHOLE, back_line_def=WHOLE, people=arr(PERSON, 2, 9), steps=arr(STEP, 2, 9), runs=arr(obj(who=TEXT, **{'from': PLACE}, to=PLACE, start=TEXT, end=TEXT), 0, 6),
+MOVE = dict(phase=one_of('settled', 'counter'), back_line_att=WHOLE, back_line_def=WHOLE, men_att=maybe(WHOLE), men_def=maybe(WHOLE), people=arr(PERSON, 2, 9), steps=arr(STEP, 2, 9), runs=arr(obj(who=TEXT, **{'from': PLACE}, to=PLACE, start=TEXT, end=TEXT), 0, 6),
             guards=arr(obj(who=TEXT, of=TEXT, at=TEXT, gap=NUMBER, side=one_of('goal side', 'behind', 'left', 'right', 'in front')), 0, 8), free=arr(obj(who=TEXT, at=TEXT, gap=NUMBER), 0, 4))
 PLAY_SCHEMA, MATCH_SCHEMA = obj(**STORY), obj(**MOVE, **STORY)
 CHECK = obj(problems=arr(obj(line=WHOLE, claim=TEXT, why=TEXT), 0, 12))
@@ -63,6 +63,7 @@ BOARD = """THE BOARD. Nobody measured this goal, so you place it from the report
 - A place is [side, out] in metres, seen by the attacking team: side from -34 (left touchline) to 34 (right touchline), 0 = middle of the goal; out = distance from the goal line that is attacked.
   Posts [-3.7,0] and [3.7,0]. Six yard box: side -9..9, out 0..5.5. Penalty spot [0,11]. Box: side -20..20, out 0..16.5. Halfway line out 52.5. Corner flags [-34,0] and [34,0]. 10 yards = 9 m.
 - `people`: only those who matter: everybody who touches the ball in your steps, plus one to three others the story needs (id: short lower-case word; name: surname; ipa: how English commentators say that surname, like "ɡˌɪməɹˈaɪʃ" for Guimarães, null for an ordinary English name; pos: GK, LB, LCB, CB, RCB, RB, LWB, RWB, DM, LDM, RDM, CM, AM, LW, RW, CF). The other players are filled in for you, without names. You can still mark them: "d_" or "a_" plus the place, like d_lcb, d_rb, a_lw (a back line of 3 has lwb lcb cb rcb rwb, a line of 4 has lb lcb rcb rb; in front ldm rdm and lw am rw cf, or lf rf cf with a back line of 3).
+- `men_att`, `men_def`: how many players this team has, goalkeeper included. null = eleven, 10 after a red card. The empty place stays empty on the board.
 - `steps`: what happens to the ball, one action of one player each, the last 2 to 7 actions before the goal. at = where he does it; the ball goes from there to `at` of the next step.
   passes: pass, through ball, cutback, low cross, cross, long ball, chip, flick, header pass, corner, free kick, throw-in.   what a defender or his goalkeeper can do: tackle, rebound (the ball comes back from him), clearance (he heads or kicks it away, and the next step is who gets it).   with the ball: carry, dribble, sprint with the ball (give `to`; the same player acts next, from that place).
   finish (last step only): shot, volley, header, tap-in, chip shot, with end = side and height seen by the shooter: "left low", "right high", "middle mid"...   first_time: true if he does not stop the ball. wait: extra seconds he keeps it, normally 0.
@@ -142,14 +143,20 @@ def check_shape(q, total=(50, 84), advice=(55, 78)):
     return out
 
 
-def story(a, names=False):
-    """The AI's answer in the form that the stage understands."""
+def story(a, names=False, turn=0):
+    """The AI's answer in the form that the stage understands. `turn` = how often it was sent back already; then a text that is too long just goes."""
     q = tidy(a)
     for x in q['lines']:
         x['sync'] = [[s['word'], s['moment']] for s in x.get('sync', [])]
         if x.get('say') == x['text']:
             x.pop('say')
-    return dict(q, names=names)
+        for m in x.get('marks', []) if turn >= 2 else ():
+            if len(m.get('text') or '') > 16:
+                m.pop('text')
+    peak = next((k for k, x in enumerate(q['lines']) if k > 2 and re.fullmatch(r'\s*(goal|key)\s*', str(x.get('from'))) and str(x.get('to')).strip() == x['from'].strip()), None)
+    if peak and 'goal_after' in q:                   # counting lines is easy to get wrong; the line itself says where it stands
+        q['goal_after'] = peak
+    return dict(q, names=names, round=turn)
 
 
 def fact_check(task, lines, facts, but=''):
@@ -177,7 +184,7 @@ def names_only(text, teams):
     return not re.search(r'[a-z0-9]', re.sub(r'\b(against|versus|and|vs|v)\b', ' ', start))
 
 
-def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape):
+def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape, but=''):
     """The script is good. One more look at its first line only; if the new one does not pass every check, the old one stays."""
     script = '\n'.join(f'{i}. {x["text"]}' for i, x in enumerate(answer['lines'], 1)) + '\n\nTHE WHOLE ANSWER\n' + json.dumps(answer, ensure_ascii=False)
     ask_for = prompt + FIRST_LINE.format(script=script)
@@ -186,7 +193,7 @@ def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more
             a = ask(f'{task} first line {turn + 1}', ask_for, START)
         except NoBrain:
             break
-        fresh = story(dict(answer, lines=[a['line'], *answer['lines'][1:]]), names)
+        fresh = story(dict(answer, lines=[a['line'], *answer['lines'][1:]]), names, q.get('round', 0))
         text, bad, new = fresh['lines'][0]['text'], shape(fresh) + check_numbers(fresh['lines'], allowed) + more(fresh), None
         if not 4 <= len(text.split()) <= 16:
             bad.append('line 1 should have 5 to 14 words')
@@ -196,7 +203,7 @@ def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more
             except stage.Bad as e:
                 bad = [str(e)]
         if not bad:
-            bad = fact_check(task, fresh['lines'][:1], facts)
+            bad = fact_check(task, fresh['lines'][:1], facts, but)
         print('   first line:', text, *(['(refused)', *bad] if bad else []), sep='\n    - ', flush=True)
         if not bad:
             return new, fresh
@@ -219,7 +226,7 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
     said, tries = prompt, []
     for turn in range(rounds):
         answer = ask(f'{task} script {turn + 1}', said, schema)
-        q = dict(story(answer, names), round=turn)
+        q = story(answer, names, turn)
         bad = shape(q) + check_numbers(q['lines'], allowed) + more(q)
         pack = None
         try:                                         # everything that is wrong at once: one answer less
@@ -234,7 +241,7 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
         if not bad and not polish:
             return pack, q
         if not bad:
-            return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape)
+            return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape, but)
         tries.append(bad)
         refused(f'{task} script {turn + 1}', answer, bad)
         print('   problems:', *bad, sep='\n    - ', flush=True)

@@ -1,0 +1,424 @@
+{
+ "phase": "settled",
+ "about": "att",
+ "block": "mid",
+ "back_line_att": 4,
+ "back_line_def": 4,
+ "men_att": 10,
+ "people": [
+  {
+   "id": "rodri",
+   "name": "Rodri",
+   "team": "att",
+   "pos": "DM"
+  },
+  {
+   "id": "cubarsi",
+   "name": "Cubarsí",
+   "team": "att",
+   "pos": "RCB",
+   "stands": [
+    9,
+    89
+   ]
+  },
+  {
+   "id": "garcia",
+   "name": "García",
+   "team": "att",
+   "pos": "LCB",
+   "stands": [
+    -9,
+    89
+   ]
+  },
+  {
+   "id": "kounde",
+   "name": "Koundé",
+   "team": "att",
+   "pos": "RB",
+   "stands": [
+    21,
+    85
+   ]
+  },
+  {
+   "id": "cancelo",
+   "name": "Cancelo",
+   "team": "att",
+   "pos": "LB"
+  },
+  {
+   "id": "pedri",
+   "name": "Pedri",
+   "team": "att",
+   "pos": "CM"
+  },
+  {
+   "id": "raphinha",
+   "name": "Raphinha",
+   "team": "att",
+   "pos": "LW"
+  }
+ ],
+ "steps": [
+  {
+   "who": "garcia",
+   "do": "pass",
+   "at": [
+    -9,
+    89
+   ],
+   "first_time": false,
+   "wait": 5.0
+  },
+  {
+   "who": "rodri",
+   "do": "pass",
+   "at": [
+    0,
+    90
+   ],
+   "first_time": false,
+   "wait": 1.6
+  },
+  {
+   "who": "pedri",
+   "do": "pass",
+   "at": [
+    -8,
+    66
+   ],
+   "first_time": false,
+   "wait": 0.6
+  },
+  {
+   "who": "raphinha",
+   "do": "pass",
+   "at": [
+    -11,
+    42
+   ],
+   "first_time": false,
+   "wait": 0.9
+  },
+  {
+   "who": "cancelo",
+   "do": "receive",
+   "at": [
+    -23,
+    25
+   ],
+   "first_time": false,
+   "wait": 0
+  }
+ ],
+ "runs": [
+  {
+   "who": "rodri",
+   "from": [
+    3,
+    74
+   ],
+   "to": [
+    0,
+    90
+   ],
+   "start": "s1+1.8",
+   "end": "e1-0.6"
+  },
+  {
+   "who": "cancelo",
+   "from": [
+    -21,
+    85
+   ],
+   "to": [
+    -23,
+    25
+   ],
+   "start": "s2+0.4",
+   "end": "key"
+  },
+  {
+   "who": "rodri",
+   "from": [
+    0,
+    90
+   ],
+   "to": [
+    -1,
+    84
+   ],
+   "start": "e2",
+   "end": "key"
+  }
+ ],
+ "guards": [],
+ "free": [
+  {
+   "who": "cancelo",
+   "at": "key",
+   "gap": 7
+  }
+ ],
+ "note": "Fill his place",
+ "goal_after": 10,
+ "lines": [
+  {
+   "text": "First, the problem. Barcelona lose a man, and they are ten.",
+   "view": "top",
+   "from": "start",
+   "to": "s1",
+   "ball": true,
+   "sync": [],
+   "marks": []
+  },
+  {
+   "text": "Ten men have to cover the same grass as eleven.",
+   "view": "top",
+   "from": "s1",
+   "to": "s1+0.6",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "kounde cubarsi garcia cancelo"
+    }
+   ]
+  },
+  {
+   "text": "Many teams now stand deep, and they only wait.",
+   "view": "top",
+   "from": "s1+0.6",
+   "to": "s1+1.2",
+   "ball": true,
+   "sync": [],
+   "marks": []
+  },
+  {
+   "text": "Barcelona do something else. Watch their midfielder, Rodri.",
+   "view": "tv",
+   "from": "s1+1.2",
+   "to": "s1+1.8",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    }
+   ]
+  },
+  {
+   "text": "He leaves the midfield, and he walks back to his own box.",
+   "view": "tv",
+   "from": "s1+1.8",
+   "to": "e1-0.6",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "run",
+     "who": "rodri",
+     "from": "s1+1.8",
+     "to": "e1-0.6"
+    }
+   ]
+  },
+  {
+   "text": "Now he stands between the centre backs, García and Cubarsí.",
+   "view": "tv",
+   "from": "e1-0.6",
+   "to": "e1-0.2",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "star",
+     "who": "garcia cubarsi"
+    }
+   ]
+  },
+  {
+   "text": "Count the last line. There are five men, and every place is full.",
+   "view": "top",
+   "from": "e1-0.2",
+   "to": "s2+0.4",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "kounde cubarsi rodri garcia cancelo"
+    }
+   ]
+  },
+  {
+   "text": "That is good news for one man. João Cancelo, on the left.",
+   "view": "tv",
+   "from": "s2+0.4",
+   "to": "e2",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    }
+   ]
+  },
+  {
+   "text": "He does not have to look behind him. He just runs.",
+   "view": "tv",
+   "from": "e2",
+   "to": "s4",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    },
+    {
+     "do": "run",
+     "who": "cancelo",
+     "from": "s2+0.4",
+     "to": "key"
+    }
+   ]
+  },
+  {
+   "text": "Raphinha waits with the ball. He waits, because he knows who is coming.",
+   "view": "tv",
+   "from": "s4",
+   "to": "last",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "raphinha"
+    }
+   ]
+  },
+  {
+   "text": "Cancelo is free.",
+   "view": "tv",
+   "from": "key",
+   "to": "key",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    }
+   ]
+  },
+  {
+   "text": "Look again from above. This is the moment when Rodri drops.",
+   "view": "top",
+   "from": "s1+1.8",
+   "to": "e1-0.6",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "arrow",
+     "who": "rodri",
+     "from": "s1+1.8",
+     "to": "e1-0.6",
+     "text": "1 drop"
+    }
+   ]
+  },
+  {
+   "text": "If Cancelo runs before that, there is a big hole behind him.",
+   "view": "top",
+   "from": "s2+0.4",
+   "to": "e2",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "space",
+     "who": "cancelo",
+     "at": "s2+0.4"
+    }
+   ]
+  },
+  {
+   "text": "With Rodri there, four men stay behind the ball. You see all four.",
+   "view": "top",
+   "from": "e2",
+   "to": "s4",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri garcia cubarsi kounde"
+    }
+   ]
+  },
+  {
+   "text": "And he can still pass. Ten of his eleven long balls arrived in this match.",
+   "view": "right",
+   "from": "s2",
+   "to": "s3",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "ball",
+     "from": "e2",
+     "to": "s3"
+    }
+   ]
+  },
+  {
+   "text": "So when a teammate runs forward, somebody has to fill his place.",
+   "view": "top",
+   "from": "start",
+   "to": "key",
+   "ball": true,
+   "sync": [],
+   "marks": [
+    {
+     "do": "arrow",
+     "who": "cancelo",
+     "from": "s2+0.4",
+     "to": "key",
+     "word": "forward",
+     "text": "2 run"
+    },
+    {
+     "do": "arrow",
+     "who": "rodri",
+     "from": "s1+1.8",
+     "to": "e1-0.6",
+     "word": "fill",
+     "text": "1 drop"
+    }
+   ]
+  }
+ ]
+}

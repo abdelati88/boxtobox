@@ -6,6 +6,7 @@ A line is the same as in stage.py, with three more fields:
   poster big words next to his big face, instead of the board: "Nobody looks|behind him"
 Until the goal, time only goes forward. After it every line may show any moment again; two lines that go on from each other stay one shot.
 """
+import json
 import os
 import re
 import sys
@@ -62,7 +63,10 @@ class Part(stage.Stage):
         """A line that may show any moment."""
         return self.g is None or k > self.g
 
+    looks_back = free
+
     def check(self):
+        self.mend()
         g, n = self.g, self.n
         if g is not None and not (6 <= g <= 13 and 4 <= n - 1 - g <= 11):
             raise Bad(f'a chapter has 7 to 12 lines before the {self.called}, one short line at it, and 5 to 10 lines that look at it again')
@@ -147,19 +151,25 @@ class Part(stage.Stage):
                 spots = [(f'{k + 1}:start', a), (f'{k + 1}:end', b)]
                 if b - a > 3.2:
                     spots.insert(1, (self.half(k), (a + b) / 2))
+                still = any(q['do'] == 'arrow' for q in self.lines[k].get('marks', []))
+                all_ = np.vstack([self.points(k, m)[1] for _, m in spots]) if still else None
                 for when, m in spots:
                     who, pts = self.points(k, m)
+                    pts = all_ if still else pts          # arrows are read like a map: the camera does not follow anybody
                     side = how['side'] if how['side'] is not None else float(np.clip(-pts[:, 0].mean() * .18, -5, 5))
-                    look, D, el = self.frame(pts, shot['view'], least=how['least'], side=side, flat=how['flat'])
+                    look, D, el = self.frame(pts, shot['view'], least=how['least'], most=215 if self.free(k) else 130, side=side, flat=how['flat'])      # a look back may show the whole pitch
                     if before and abs(D - before) < 6:                    # small zooms only make the picture nervous
                         D = max(D, before)
                     before = D
-                    if when.endswith(':end') and b - a < .3:              # the move stands still: a slow step closer keeps the picture alive
-                        D = D * .95
+                    if when.endswith(':end') and (b - a < .3 or still):   # the move or the camera stands still: a slow step closer keeps the picture alive
+                        D = D * (.97 if still else .95)
+                    if still:
+                        keys.append([when, round(float(look[0]), 2), round(float(look[1]), 2), round(float(D), 1), round(el, 1), round(side, 1)])
+                        continue
                     follow = [w for w in who if w != 'ball'][:3] or ['ball']
                     here = np.mean([direct.at(self.scene['ball'] if w == 'ball' else self.by[w]['p'], self.scene, m)[:2] for w in follow], 0)
                     keys.append(dict(at=when, on={w: 1 for w in follow}, D=round(float(D), 1), el=round(el, 1), az=round(side, 1), du=round(float(look[0] - here[0]), 2), dw=round(float(look[1] - here[1]), 2)))
-            keys[0] = dict(keys[0], at=shot['from'])
+            keys[0] = dict(keys[0], at=shot['from']) if isinstance(keys[0], dict) else [shot['from'], *keys[0][1:]]
             if self.g in shot['lines']:              # from the last touch on: the goal
                 self.use(self.g)
                 pts, side, near = self.finale()
@@ -215,18 +225,21 @@ def audit(pack, seconds):
             out.append(f'at reading speed {rate}: {e}')
             continue
         if rate == 1.0:
-            out += [f'{where} the move would play {v:.1f} times faster than real life (at most {stage.FASTEST}). Show a shorter part there, or say more words' for v, where in stage.speeds(pack, tl) if v > stage.FASTEST]
+            out += stage.too_fast(pack, tl)
             if not seconds[0] < tl['dur'] < seconds[1]:
                 out.append(f'this part is {tl["dur"]:.0f} seconds; it should be {seconds[0]} to {seconds[1]}. Say {"more" if tl["dur"] < seconds[0] else "less"}')
-        if info['out_of_picture']:
-            out.append('these marked players leave the picture (mark, player, second, x, y): ' + str(info['out_of_picture'][:4]))
+        out += stage.outside(tl, info)
     return list(dict.fromkeys(out))
 
 
 def make(kind, story, moves, head, **more):
     """One part of the long video, or Bad with what the writer has to change. kind: goal, opening or end."""
-    s = Part(story, moves)
-    pack = s.pack(dict(head, music=kind), **more)
+    story = json.loads(json.dumps(story))
+    for _ in range(4):
+        s = Part(story, moves)
+        pack = s.pack(dict(head, music=kind), **more)
+        if not s.trim(pack) and not s.soften(pack):
+            break
     bad = audit(pack, SECONDS[kind]) + ([f'texts lie on top of each other: {sorted(set(s.crowded))}. Use fewer or shorter texts there'] if s.crowded else [])
     if bad:
         raise Bad('; '.join(bad))
