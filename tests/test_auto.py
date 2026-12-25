@@ -1,0 +1,240 @@
+#!/usr/bin/env python3
+"""Checks the part that writes episodes by itself, with a pretend AI and no internet: python3 tests/test_auto.py"""
+import contextlib
+import copy
+import datetime
+import io
+import json
+import os
+import shutil
+import sys
+import tempfile
+import unittest
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
+import brain
+import match
+import plays
+import rebuild
+import sources
+import stage
+import supply
+import wiki
+import worker
+import writer
+
+SQUADS = {'Arsenal F.C.': [('39', 'MF', 'Bruno Guimarães', 'Bruno Guimarães'), ('4', 'DF', 'Ben White', 'Ben White'), ('29', 'FW', 'Kai Havertz', 'Kai Havertz')], 'Manchester United F.C.': [('5', 'DF', 'Harry Maguire', 'Harry Maguire')]}
+
+
+def example(name, start):
+    text = writer.example(name)
+    return json.loads(text[text.index(start):]), text
+
+
+def nulls(x, s):
+    """The AI tools must return every field; what is not used is null."""
+    if 'object' in s['type']:
+        return {k: nulls(x[k], v) if k in x else None for k, v in s['properties'].items()}
+    return [nulls(i, s['items']) for i in x] if s['type'] == 'array' else x
+
+
+class Auto(unittest.TestCase):
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used'), (supply, 'worth'))]
+        supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
+        with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
+            self.games = wiki.matches(None, 'Arsenal F.C.', f.read())
+        self.asked, self.quiet = [], contextlib.redirect_stdout(io.StringIO())
+        self.quiet.__enter__()
+        sources.verify, wiki.squad = lambda s: [(i, None) for i in range(len(s))], lambda a: SQUADS.get(a, [])
+        self.good, text = example('example_match.json', '{"phase"')
+        self.good = nulls(self.good, writer.MATCH_SCHEMA)
+        self.found = dict(goal=dict(minute='49', scorer='Kai Havertz'), facts=[dict(text=x, sources=[0, 1]) for x in text.split('ANSWER')[0].split('\n- ')[2:]],
+                          sources=[dict(url='https://a.com/1', site='The Analyst', quote='x'), dict(url='https://b.com/1', site='GOAL', quote='x')], back_line_home=4, back_line_away=5, unsure=['who marked White'], lesson='x')
+
+    def tearDown(self):
+        self.quiet.__exit__(None, None, None)
+        for m, k, v in self.old:
+            setattr(m, k, v)
+        shutil.rmtree(self.dir)
+
+    def answers(self, *scripts, problems=()):
+        scripts, problems = list(scripts), list(problems)
+
+        def ask(task, prompt, schema, web=False):
+            self.asked.append((task, prompt, web))
+            a = self.found if 'research' in task else dict(problems=problems.pop(0) if problems else []) if 'check' in task else scripts.pop(0)
+            brain.fits(a, schema)
+            return copy.deepcopy(a)
+        match.ask = writer.ask = ask
+
+    # ---- facts
+    def test_results_from_wikipedia(self):
+        united, madrid, rayo = self.games             # the match without a score yet is left out
+        self.assertEqual((united['home'], united['score'], united['away'], united['day']), ('Arsenal', '3–2', 'Manchester United', '2026-12-20'))
+        self.assertEqual([(g['name'], g['minute'], g['after']) for g in united['goals']], [('Tzolis', '7', '1–0'), ('Hincapié', '32', '2–0'), ('Fernandes', '45+4', '2–1'), ('Havertz', '49', '3–1'), ('Fernandes', '52', '3–2')])
+        self.assertEqual([g['minute'] for g in wiki.tellable(united)], ['7', '32', '49', '52'])          # not the penalty
+        self.assertEqual(madrid['cup'], 'Champions League')
+        self.assertNotIn('51', [g['minute'] for g in wiki.tellable(rayo)])                                # not the own goal
+        self.assertGreater(wiki.interest(madrid), wiki.interest(rayo))
+        self.assertEqual(wiki.club_named('ماتش السيتي'), 'Manchester City F.C.')
+
+    def test_shirt_numbers_are_never_guessed(self):
+        s = [('6', 'DF', 'Gabriel Magalhães', 'Gabriel'), ('9', 'FW', 'Gabriel Jesus', 'Gabriel Jesus'), ('10', 'MF', 'A Silva', 'A Silva'), ('20', 'MF', 'B Silva', 'B Silva')]
+        self.assertEqual([wiki.number(s, n) for n in ('Gabriel', 'Magalhaes', 'Silva', 'Rice')], ['6', '6', '', ''])
+
+    def test_a_quote_must_be_on_the_page(self):
+        page = '<p>Ben White <b>headed</b> the ball back across goal and Havertz&nbsp;stretched to turn it into the roof of the net.</p>'
+        self.assertEqual(sources.said('headed the ball back across goal and Havertz stretched', page.replace('&nbsp;', ' ')), 1)
+        self.assertLess(sources.said('Havertz dribbled past three defenders before he scored', page), .3)
+        for url in ('http://bbc.co.uk/x', 'https://127.0.0.1/x', 'https://user@bbc.co.uk/', 'file:///etc/passwd'):
+            with self.assertRaises((ValueError, OSError)):
+                sources.public(url)
+
+    # ---- the script
+    def test_numbers_in_words(self):
+        self.assertEqual(writer.numbers('He runs 67 metres in nine seconds, number twenty-six.'), [67, 9, 26])
+        self.assertEqual(writer.check_numbers([dict(text='One touch, 30 metres')], {4}), ['line 1: the number 30 is in no fact. Remove it or use a number from the facts'])
+
+    def test_match_becomes_an_episode(self):
+        self.answers(self.good)
+        p = match.episode(self.games[0])
+        self.assertEqual((p['id'], p['kind'], p['day']), ('match-1220-arsenal-manunited-havertz49', 'match', '2026-12-20'))
+        self.assertEqual(p['score'], dict(minute="49'", before='Arsenal 2–1 Man United', after='Arsenal 3–1 Man United'))
+        self.assertEqual({q['name']: q['n'] for q in p['scene']['players'] if q['name']}, {'Guimarães': '39', 'White': '4', 'Havertz': '29'})
+        self.assertIn('approximate', p['credit'])
+        self.assertEqual(stage.audit(p), [])
+        self.assertEqual([w for _, _, w in self.asked], [True, False, False])                              # only the research may use the web
+        worker.check_pack(p)
+
+    def test_mistakes_go_back_to_the_writer(self):
+        wrong = copy.deepcopy(self.good)
+        wrong['lines'][4]['text'] = wrong['lines'][4]['say'] = '30 metres over the defence. White gets there first.'
+        wrong['lines'][4]['say'] = 'Thirty metres over the defence. White gets there first.'
+        stranger = copy.deepcopy(self.good)
+        stranger['people'][1]['name'] = 'Maguire'
+        self.answers(wrong, stranger, self.good, self.good, problems=[[dict(line=5, claim='gets there first', why='no fact')]])
+        match.episode(self.games[0])
+        prompts = [p for t, p, _ in self.asked if 'script' in t]
+        self.assertEqual(len(prompts), 4)
+        self.assertIn('the number 30 is in no fact', prompts[1])
+        self.assertIn('Maguire does not play for Arsenal, but for Manchester United', prompts[2])
+        self.assertIn('"gets there first" is not supported', prompts[3])
+
+    def test_bad_script_never_becomes_an_episode(self):
+        wrong = copy.deepcopy(self.good)
+        wrong['lines'][4]['from'] = 'e9'
+        self.answers(*[wrong] * writer.ROUNDS)
+        with self.assertRaises(stage.Bad):
+            match.episode(self.games[0])
+
+    def test_no_reports_no_episode(self):
+        sources.verify = lambda s: [(0, None), (1, 'these words are not on the page')]
+        self.answers()
+        with self.assertRaises(stage.Bad):
+            match.research(self.games[0])
+
+    def test_play_from_the_library(self):
+        a, _ = example('example_play.json', '{"slug"')
+        p = plays.episode(plays.load('g1927964-36634'), writer.story(a))
+        self.assertEqual((p['id'], p['kind'], stage.audit(p)), ('play-give-and-go', 'play', []))
+
+    # ---- the drawing
+    def test_the_board_keeps_to_the_laws(self):
+        q = {k: v for k, v in writer.tidy(self.good).items()}
+        scene, m, acts = rebuild.rebuild(q)
+        f = plays.stage.direct
+        self.assertEqual(len(scene['players']), 22)
+        self.assertLess(m['shot'], m['goal'])
+        for p in scene['players']:
+            v = max(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5 * scene['fps'] for a, b in zip(p['p'], p['p'][1:]))
+            self.assertLess(v, 11, p['id'])
+        white = next(p for p in scene['players'] if p['name'] == 'White')
+        line = f.at(white['p'], scene, m['e2'])[1]    # onside when the chip leaves
+        self.assertTrue(any(f.at(p['p'], scene, m['e2'])[1] <= line + .05 for p in scene['players'] if p['team'] == 'def' and not p['gk']) or line >= f.at(scene['ball'], scene, m['e2'])[1])
+        self.assertLess(((white['p'][round(m['s3'] * 15)][0] - 10) ** 2 + (white['p'][round(m['s3'] * 15)][1] - 5) ** 2) ** .5, 1.6)
+        for bad in (dict(steps=q['steps'][:-1]), dict(steps=[dict(q['steps'][0], at=[90, 3]), *q['steps'][1:]]), dict(people=q['people'][:2])):
+            with self.assertRaises(stage.Bad):
+                rebuild.rebuild(dict(q, **bad))
+
+    # ---- by itself, every day
+    def test_the_supply(self):
+        today = datetime.datetime.now(supply.CAIRO).date()
+        game = dict(self.games[0], day=today.isoformat())
+        wiki.recent = lambda day, back, clubs=None: [game]
+        a, _ = example('example_play.json', '{"slug"')
+        self.answers(self.good)
+        r = supply.run(['auto', '--left', '9'])
+        self.assertEqual(r['kind'], 'match')
+        self.assertIn(r['id'], worker.episodes())
+        self.assertEqual(list(worker.episodes())[0], r['id'])                                             # and it comes first
+        with self.assertRaises(supply.Nothing):      # the same match is not told twice, and there are enough plays
+            supply.run(['auto', '--left', '9'])
+        self.assertIn('g1927964-36634', supply.used())                                                    # it is one of the ready plays
+        supply.used, supply.worth = lambda: set(), lambda e: e['id'] == 'g1927964-36634'
+        self.answers(nulls(dict(a, slug='one-two'), writer.PLAY_SCHEMA))
+        r = supply.run(['auto', '--left', '2'])
+        self.assertEqual((r['kind'], r['id']), ('play', 'play-one-two'))
+
+    # ---- the AI tools
+    def test_the_tools_get_no_keys_and_no_power(self):
+        os.environ['OPENAI_API_KEY'] = 'secret'
+        try:
+            for t in ('codex', 'claude', 'agy'):
+                self.assertNotIn('OPENAI_API_KEY', brain.env(t))
+        finally:
+            del os.environ['OPENAI_API_KEY']
+        old, brain.where = brain.where, lambda t: '/bin/' + t
+        try:
+            s = brain.obj(ok=brain.YES)
+            for web in (True, False):
+                codex, claude = brain.command('codex', '', web, s, '/tmp'), brain.command('claude', 'opus', web, s, '/tmp')
+                self.assertIn('read-only', codex)
+                self.assertIn('web_search="live"' if web else 'web_search="disabled"', codex)
+                self.assertEqual(claude[claude.index('--tools') + 1], 'WebSearch,WebFetch' if web else '')
+                self.assertNotIn('--dangerously-skip-permissions', claude)
+        finally:
+            brain.where = old
+
+    def test_talking_to_the_tools(self):
+        """Pretend programs that behave like codex, claude and agy."""
+        old, code = brain.where, '''#!%s
+import json, sys
+a = sys.argv
+prompt = sys.stdin.read() if "%s" != "agy" else a[-1]
+if "limit" in prompt: sys.exit("You hit your usage limit")
+answer = {"text": prompt[:5]} if "wrong" not in prompt else {"other": 1}
+if "%s" == "codex": open(a[a.index("--output-last-message") + 1], "w").write(json.dumps(answer))
+else: print(json.dumps({"status": "SUCCESS", "structured_output": answer} if "%s" == "agy" else {"is_error": False, "result": "", "structured_output": answer}))
+'''
+        for t in ('codex', 'claude', 'agy'):
+            path = os.path.join(self.dir, t)
+            with open(path, 'w') as f:
+                f.write(code % (sys.executable, t, t, t))
+            os.chmod(path, 0o755)
+        brain.where = lambda t: os.path.join(self.dir, t)
+        try:
+            s = brain.obj(text=brain.TEXT)
+            for t in ('codex', 'claude', 'agy'):
+                self.assertEqual(brain.once(t, '', 'hello', s, True), ({'text': 'hello'}, None))
+                self.assertIn('text is missing', brain.once(t, '', 'wrong', s, False)[1])
+                self.assertTrue(brain.once(t, '', 'limit', s, False)[1].startswith('limit'))
+            with self.assertRaises(brain.NoBrain) as e:
+                brain.ask('test', 'limit', s)
+            self.assertEqual(set(e.exception.why), {'codex', 'claude', 'agy'})
+        finally:
+            brain.where = old
+
+    def test_answers_are_checked(self):
+        s = brain.obj(a=brain.WHOLE, b=brain.maybe(brain.TEXT), c=brain.arr(brain.one_of('x', 'y'), 1, 2))
+        brain.fits(dict(a=1, b=None, c=['x']), s)
+        for bad in (dict(a='1', b=None, c=['x']), dict(b=None, c=['x']), dict(a=1, b=None, c=[]), dict(a=1, b=None, c=['z'])):
+            with self.assertRaises(ValueError):
+                brain.fits(bad, s)
+        self.assertEqual(json.loads(brain.fences('Here:\n```json\n{"a": 1}\n```')), {'a': 1})
+
+
+if __name__ == '__main__':
+    unittest.main()

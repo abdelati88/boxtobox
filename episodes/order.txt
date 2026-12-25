@@ -1,6 +1,15 @@
 play-fullback-free-run
-play-underlap
+play-give-and-go
 play-striker-early-run
-play-winger-go-inside
+play-come-late
+play-underlap
+play-stay-out
 play-corner-counter
+play-slow-run
 play-third-man
+play-pass-and-sprint
+play-winger-go-inside
+play-time-on-the-ball
+play-overlap-fifty
+play-first-touch-count
+play-striker-runs-first

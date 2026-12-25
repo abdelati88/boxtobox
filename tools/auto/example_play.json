@@ -1,0 +1,19 @@
+FACTS OF THE EXAMPLE
+- The attack: 4 passes, 10.8 seconds from the first touch to the shot, 3 players touch the ball.
+- touch 2: a6 at right wing, 16 m from goal, nearest defender 9.8 m (d4), 5 defenders between the ball and the goal, keeps the ball 3.1 s and carries it 6 m. Pass p2 to a27: 8 m; at that moment a27 has nearest defender 4.0 m (d5)
+- touch 3: a27 at right half space, 15 m from goal (in the box), nearest defender 3.8 m (d5), 7 defenders between the ball and the goal (d13, d4, d2, d19, d5, d25, d23), first time. Pass p3 to a6: 12 m; at that moment a6 has nearest defender 1.9 m (d4)
+- touch 4: a6 at right half space, 3 m from goal (in the box), nearest defender 1.1 m (d4), first time. Pass p4 to a9: 19 m; at that moment a9 has nearest defender 1.8 m (d2)
+- touch 5: a9 at centre, 3 m from goal (in the box), nearest defender 0.6 m (d13), first time with his head. SHOT from 4 m, keeper 2 m off his line
+- run: a6 run ahead of the ball, from m=8.9 to m=10.5: 10 m in 1.6 s, top speed 25 km/h; nearest defender 1.7 m at the start, 1.1 m at the end
+
+ANSWER (unused fields, which are null, are left out here to save space)
+{"slug":"give-and-go","title":"Seven defenders, one give and go","why":"خد وهات من أول لمسة عدّت من سبع مدافعين.","lesson":"Give it, go, and get it back: a one-two still beats a full box.","hashtags":["#onetwo"],"goal_after":6,
+"lines":[
+{"text":"Seven defenders are back. One give and go beats them all.","from":"r3-0.3","to":"r3","sync":[],"marks":[{"do":"rival","who":"d13 d4 d2 d19 d5 d25 d23"}]},
+{"text":"Number 6 has the ball, wide on the right.","say":"Number six has the ball, wide on the right.","from":"r2+1.2","to":"p2-0.3","sync":[],"marks":[{"do":"star","who":"a6"}]},
+{"text":"He gives it to number 27, and he doesn't wait.","say":"He gives it to number twenty-seven, and he doesn't wait.","from":"p2-0.2","to":"p3-0.1","sync":[{"word":"gives","moment":"p2"}],"marks":[{"do":"star","who":"a6"},{"do":"star","who":"a27","word":"27"},{"do":"ball","from":"p2","to":"r3"}]},
+{"text":"First touch, straight back into his run.","from":"p3-0.1","to":"r4-0.6","sync":[{"word":"touch","moment":"p3"}],"marks":[{"do":"star","who":"a6"},{"do":"run","who":"a6","from":"p2","to":"r4"},{"do":"ball","from":"p3","to":"r4"}]},
+{"text":"The defender is right there, but one step late.","from":"r4-0.6","to":"r4-0.1","sync":[],"marks":[{"do":"star","who":"a6"},{"do":"rival","who":"d4"},{"do":"run","who":"a6","from":"p2","to":"r4"}]},
+{"text":"Now the cross. First touch again.","from":"r4-0.1","to":"r5-0.3","sync":[{"word":"cross","moment":"p4"}],"marks":[{"do":"ball","from":"p4","to":"goal"}]},
+{"text":"Header. Goal.","from":"goal","to":"goal","sync":[],"marks":[]},
+{"text":"So don't pass and watch. Pass and go.","from":"p2","to":"p3+0.3","sync":[],"marks":[{"do":"arrow","who":"ball","from":"p2","to":"r3","word":"pass","text":"1 give"},{"do":"arrow","who":"a6","from":"p2","to":"r4","word":"go","text":"2 go"}]}]}

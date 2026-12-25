@@ -28,8 +28,9 @@ say "3/6 بنزّل ملفات السمع ومتابعة الشفايف (حوا�
 .venv/bin/python -c "import sys; sys.path.insert(0, 'tools'); import common; [common.model(m) for m in common.MODEL_FILES]"
 
 say "4/6 بجرّب المصنع على الماك"
-.venv/bin/python tests/test_factory.py 2>&1 | tail -1
-.venv/bin/python tests/test_render.py
+TESTS="$(mktemp)"
+.venv/bin/python tests/test_factory.py >"$TESTS" 2>&1 && .venv/bin/python tests/test_render.py >>"$TESTS" 2>&1 || { tail -25 "$TESTS"; echo "الفحص معداش. ابعت الكلام اللي فوق ده لـ Claude."; exit 1; }
+echo "الفحص عدّى ✓"
 
 say "5/6 بربط الماك بالبوت"
 .venv/bin/python tools/pair.py "${1:-}"

@@ -91,7 +91,11 @@ def script(pack, only=None):
 def card(pack, again=False):
     """Today's episode, ready to read."""
     head = '⏳ لسه مستنية تسجيلك' if again else ('⚽️ حلقة ماتش' if pack['kind'] == 'match' else '☀️ حلقة النهارده')
-    text = (f'{head}: {pack["title"]}\n{pack["why"]}\n\n📖 اقرا السطور دي بصوتك:\n\n{script(pack)}\n\n'
+    look = ''
+    if pack.get('look'):                             # written from match reports: he sees the goal once before he says it
+        sites = '، '.join(dict.fromkeys(p['site'] for p in pack.get('pages', [])))
+        look = f'👀 الأول شوف الجول نص دقيقة واتأكد إن الكلام مظبوط:\n{pack["look"]}\n(كتبتها من {sites}. أماكن اللاعيبة تقريبية)\n\n'
+    text = (f'{head}: {pack["title"]}\n{pack["why"]}\n\n{look}📖 اقرا السطور دي بصوتك:\n\n{script(pack)}\n\n'
             f'🎙 التسجيل من الماك: {PAGE}\n(الكلام بيظهر تحت الكاميرا سطر سطر)\nأو صوّر بالموبايل وابعت الفيديو هنا.')
     return dict(id=pack['id'], text=text, buttons=[[dict(text='🔁 حلقة تانية', data=f'next:{pack["id"]}'), dict(text='⏭ مش النهارده', data=f'skip:{pack["id"]}')]])
 
@@ -118,4 +122,5 @@ def package(pack):
     return dict(title=pack['title'], description=f'{pack["description"]}\n\n{tags}', hashtags=pack['hashtags'], language='en')
 
 
-HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n• اكتب "حالة" عشان تعرف وصلت لفين.')
+HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت. لو فيه ماتش كبير خلص، حلقته بتيجي لوحدها.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n'
+        '• اكتب "ماتش أرسنال" أو أي فريق كبير، وأنا أكتب حلقة عن آخر ماتش ليه.\n• اكتب "حالة" عشان تعرف وصلت لفين.')

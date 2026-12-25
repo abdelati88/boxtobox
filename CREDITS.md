@@ -2,7 +2,8 @@
 
 | What | From | Licence |
 |---|---|---|
-| Player positions in `episodes/play-*.json` | [SkillCorner Open Data](https://github.com/SkillCorner/opendata) | MIT, see `episodes/DATA_LICENSE.txt`. The credit line stays on screen in every play. |
+| Player positions in `episodes/play-*.json` and `library/`, team shapes in `tools/auto/shape.json` | [SkillCorner Open Data](https://github.com/SkillCorner/opendata) | MIT, see `episodes/DATA_LICENSE.txt`. The credit line stays on screen in every play. |
+| Results, scorers, minutes and shirt numbers for match episodes | [Wikipedia](https://en.wikipedia.org) through its public API | Facts only. The sample in `tests/data/season.txt` is CC BY-SA 4.0 |
 | The score of Mozart's K. 525 | [Mutopia Project](https://www.mutopiaproject.org) | Public domain |
 | String recordings behind the signature music | [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) | CC0 |
 | Drum recordings behind the signature music | [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) | CC0 |
