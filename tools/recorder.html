@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>تسجيل الحلقة</title>
+<link rel="icon" href="data:,">
+<style>
+  @font-face { font-family: Cairo; src: url(/font.woff2); font-weight: 200 1000; unicode-range: U+0-2FF; }
+  :root { --bg: #07090f; --panel: #121828; --paper: #fff2df; --soft: #8f9db3; --peach: #ffae74; --red: #ff6b5e; --mint: #a8d6c8; }
+  * { box-sizing: border-box; margin: 0; }
+  [hidden] { display: none !important; }
+  body { background: var(--bg); color: var(--paper); font: 500 18px/1.7 Cairo, -apple-system, "SF Arabic", "Geeza Pro", Arial, sans-serif; min-height: 100vh; }
+  main { max-width: 860px; margin: 0 auto; padding: 14px 20px 32px; }
+  h1 { font-size: 26px; font-weight: 800; }
+  button { font: 800 19px/1 Cairo, -apple-system, "SF Arabic", "Geeza Pro", Arial, sans-serif; color: var(--bg); background: var(--peach); border: 0; border-radius: 14px; padding: 17px 28px; cursor: pointer; }
+  button.quiet { background: transparent; color: var(--paper); box-shadow: inset 0 0 0 2px #35415c; }
+  button:disabled { opacity: .45; cursor: default; }
+  button:focus-visible, select:focus-visible { outline: 3px solid var(--mint); outline-offset: 3px; }
+  select { font: inherit; font-size: 15px; color: var(--paper); background: var(--panel); border: 1px solid #35415c; border-radius: 10px; padding: 8px 10px; max-width: 260px; }
+  .en { direction: ltr; text-align: center; }
+  .center { text-align: center; }
+  /* getting ready */
+  #ready { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; align-items: start; padding-top: 18px; }
+  #ready .cam { position: relative; }
+  #ready video { width: 100%; aspect-ratio: 4/3; object-fit: cover; border-radius: 18px; background: var(--panel); transform: scaleX(-1); display: block; }
+  .checks { list-style: none; padding: 0; margin: 14px 0; }
+  .checks li { padding: 6px 0; color: var(--soft); display: flex; gap: 10px; }
+  .checks li::before { content: "○"; }
+  .checks li.ok { color: var(--mint); } .checks li.ok::before { content: "✓"; }
+  .checks li.bad { color: var(--red); } .checks li.bad::before { content: "!"; font-weight: 900; }
+  .lines { direction: ltr; text-align: left; color: var(--soft); font-size: 17px; padding-left: 26px; margin: 10px 0 0; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  /* reading: the words sit at the very top, next to the camera */
+  #read { text-align: center; }
+  #now { min-height: 218px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; font-size: 52px; font-weight: 800; line-height: 1.28; }
+  #then { color: #61708a; font-size: 25px; min-height: 74px; }
+  #read .cam { width: 190px; height: 190px; border-radius: 50%; overflow: hidden; margin: 12px auto 0; box-shadow: 0 0 0 5px var(--panel), 0 0 0 calc(5px + var(--loud, 0) * 12px) var(--peach); }
+  #read video { width: 100%; height: 100%; object-fit: cover; transform: scaleX(-1); }
+  .keys { display: flex; gap: 12px; justify-content: center; margin-top: 26px; }
+  .rec { color: var(--red); font-weight: 800; font-size: 16px; margin-top: 12px; }
+  #count { font-size: 120px; font-weight: 900; line-height: 1.8; color: var(--peach); }
+  #after video { width: 100%; max-height: 56vh; border-radius: 18px; background: #000; display: block; margin: 16px 0; }
+  .note { color: var(--soft); font-size: 16px; }
+  .error { color: var(--red); font-weight: 700; margin-top: 12px; min-height: 30px; }
+  @media (max-width: 760px) { #ready { grid-template-columns: 1fr; } #now { font-size: 38px; } }
+</style>
+<main>
+  <section id="empty" class="center" style="padding-top:22vh" hidden>
+    <h1 id="emptyTitle">مفيش حلقة مستنية تسجيل</h1>
+    <p class="note" id="emptyText">افتح البوت على تليجرام واكتب "جديد"، والسكريبت هيظهر هنا.</p>
+  </section>
+
+  <section id="ready" hidden>
+    <div>
+      <h1 class="en" id="title" style="text-align:left"></h1>
+      <p class="note" id="howmuch"></p>
+      <ol class="lines" id="all"></ol>
+    </div>
+    <div>
+      <div class="cam"><video id="look" autoplay muted playsinline></video></div>
+      <ul class="checks">
+        <li id="cLight">النور على وشك</li>
+        <li id="cVoice">قول أي جملة عشان أتأكد من الصوت</li>
+        <li id="cStill">لو الماك عامل خلفية وهمية أو Portrait، اقفلها من علامة الكاميرا الخضرا فوق</li>
+      </ul>
+      <div class="row"><select id="cams" aria-label="الكاميرا"></select><select id="mics" aria-label="المايك"></select></div>
+      <div class="row"><button id="start">ابدأ التسجيل</button></div>
+      <p class="note" style="margin-top:12px">المسافة بتعدّي للسطر اللي بعده. لو غلطت، دوس R وقول السطر تاني.</p>
+      <p class="error" id="err1" role="alert"></p>
+    </div>
+  </section>
+
+  <section id="read" hidden>
+    <div id="count" hidden></div>
+    <div id="lineBox">
+      <div id="now" class="en" aria-live="off"></div>
+      <div id="then" class="en"></div>
+      <div class="cam" id="ring"><video id="me" autoplay muted playsinline></video></div>
+      <p class="rec">● بيسجّل <span id="where"></span></p>
+      <div class="keys"><button id="next">السطر اللي بعده (مسافة)</button><button id="again" class="quiet">أعيد السطر ده (R)</button></div>
+    </div>
+  </section>
+
+  <section id="after" hidden>
+    <h1>شوف التسجيل</h1>
+    <video id="play" controls playsinline></video>
+    <div class="row"><button id="send">ابعته للمصنع</button><button id="redo" class="quiet">أسجّل من الأول</button></div>
+    <p class="note">لو غلطت في سطر وعدته، سيبه زي ما هو. أنا هاخد المرة الأوضح.</p>
+    <p class="error" id="err2" role="alert"></p>
+  </section>
+
+  <section id="done" class="center" style="padding-top:22vh" hidden>
+    <h1>وصل ✓</h1>
+    <p class="note">الحلقة بتتعمل دلوقتي. هتجيلك على تليجرام بعد كام دقيقة، وتقدر تقفل الصفحة دي.</p>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id), show = (id) => { for (const s of ['empty', 'ready', 'read', 'after', 'done']) $(s).hidden = s !== id; };
+let ep, stream, rec, parts = [], blob, at = 0, meter = 0, heard = 0, reading = false;
+
+// short rows, so the eyes do not travel (the same rule as short_rows in tools/bot.py)
+const rows = (t) => {
+  const clauses = [[]], parts = [], out = [];
+  for (const w of t.split(' ')) { clauses.at(-1).push(w); if (/[.?!,:;]$/.test(w)) clauses.push([]); }
+  for (const c of clauses.filter((x) => x.length)) { const k = Math.ceil(c.length / 5); let i = 0; for (let j = 0; j < k; j++) { const n = Math.ceil((c.length - i) / (k - j)); parts.push(c.slice(i, i + n)); i += n; } }
+  for (const r of parts) { const p = out.at(-1); if (p && (p.length === 1 || r.length === 1) && p.length + r.length <= 5) p.push(...r); else out.push([...r]); }
+  return out.map((r) => r.join(' '));
+};
+const put = (el, text) => el.replaceChildren(...rows(text).map((r) => Object.assign(document.createElement('div'), {textContent: r})));
+
+async function load() {
+  try { ep = await (await fetch('/api/now')).json(); } catch { ep = {status: 'off'}; }
+  if (!['sent', 'retake'].includes(ep.status)) {
+    const t = {recorded: ['الحلقة بتتعمل دلوقتي', 'هتجيلك على تليجرام أول ما تخلص.'], built: ['الحلقة خلصت', 'في الطريق ليك على تليجرام.'], review: ['الحلقة جاهزة ومستنياك على تليجرام', 'وافق عليها هناك، أو اطلب تعيد سطر.'], off: ['المصنع مش شغال على الماك ده', 'اقفل الصفحة وافتحها تاني بعد دقيقة.']}[ep.status];
+    if (t) { $('emptyTitle').textContent = t[0]; $('emptyText').textContent = t[1]; }
+    show('empty'); setTimeout(load, 5000); return;
+  }
+  $('title').textContent = ep.title;
+  const words = ep.lines.reduce((n, l) => n + l.text.split(' ').length, 0);
+  $('howmuch').textContent = ep.redo ? 'سجّل السطر اللي عايز تغيّره، وعدّي الباقي بالمسافة من غير كلام.' : `${ep.lines.length === 1 ? 'سطر واحد' : ep.lines.length === 2 ? 'سطرين' : ep.lines.length + (ep.lines.length > 10 ? ' سطر' : ' سطور')}، حوالي ${Math.max(5, Math.round(words / 2.3 / 5) * 5)} ثانية كلام.`;
+  $('all').replaceChildren(...ep.lines.map((l) => Object.assign(document.createElement('li'), {value: l.n, textContent: l.text})));
+  show('ready'); await camera();
+}
+
+async function camera() {
+  stream?.getTracks().forEach((t) => t.stop());
+  try {
+    const cam = $('cams').value, mic = $('mics').value;
+    stream = await navigator.mediaDevices.getUserMedia({video: {width: {ideal: 1920}, height: {ideal: 1080}, frameRate: {ideal: 30}, ...(cam && {deviceId: {exact: cam}})}, audio: {echoCancellation: false, noiseSuppression: false, autoGainControl: false, ...(mic && {deviceId: {exact: mic}})}});
+  } catch { $('err1').textContent = 'المتصفح مش شايف الكاميرا أو المايك. دوس Allow فوق، وحدّث الصفحة.'; $('start').disabled = true; return; }
+  $('start').disabled = false; $('err1').textContent = ''; $('look').srcObject = $('me').srcObject = stream;
+  const all = await navigator.mediaDevices.enumerateDevices();
+  for (const [sel, kind, kept] of [['cams', 'videoinput', stream.getVideoTracks()[0]], ['mics', 'audioinput', stream.getAudioTracks()[0]]]) {
+    const d = all.filter((x) => x.kind === kind);
+    $(sel).replaceChildren(...d.map((x) => Object.assign(document.createElement('option'), {value: x.deviceId, textContent: x.label || kind, selected: x.deviceId === kept.getSettings().deviceId})));
+    $(sel).hidden = d.length < 2;
+  }
+  listen();
+}
+
+function listen() {
+  const ctx = new AudioContext(), a = ctx.createAnalyser(), buf = new Float32Array(a.fftSize = 2048), mine = stream;
+  ctx.createMediaStreamSource(stream).connect(a); ctx.resume();
+  const c = Object.assign(document.createElement('canvas'), {width: 32, height: 24}).getContext('2d', {willReadFrequently: true});
+  clearInterval(meter); heard = 0;
+  meter = setInterval(() => {
+    if (mine !== stream) { ctx.close(); return; }
+    a.getFloatTimeDomainData(buf); const db = 20 * Math.log10(Math.sqrt(buf.reduce((s, x) => s + x * x, 0) / buf.length) + 1e-6);
+    $('ring').style.setProperty('--loud', Math.max(0, Math.min(1, (db + 55) / 35)).toFixed(2));
+    if (reading) return;
+    if (db > -42) heard++;
+    if (heard > 6) { $('cVoice').className = 'ok'; $('cVoice').textContent = 'صوتك واصل'; }
+    c.drawImage($('look'), 0, 0, 32, 24); const p = c.getImageData(10, 5, 12, 14).data; let s = 0; for (let i = 0; i < p.length; i += 4) s += p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11;
+    const light = s / (p.length / 4); $('cLight').className = light > 62 && light < 215 ? 'ok' : 'bad';
+    $('cLight').textContent = light <= 62 ? 'النور ضعيف: خلي شباك أو لمبة قدامك، مش وراك' : light >= 215 ? 'النور قوي زيادة على وشك' : 'النور على وشك كويس';
+  }, 100);
+}
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+async function start() {
+  show('read'); $('lineBox').hidden = true; $('count').hidden = false; reading = true; at = 0; parts = [];
+  for (const n of ['3', '2', '1']) { $('count').textContent = n; await wait(700); }
+  const kind = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((k) => MediaRecorder.isTypeSupported(k));
+  rec = new MediaRecorder(stream, {mimeType: kind, videoBitsPerSecond: 9e6, audioBitsPerSecond: 192e3});
+  rec.ondataavailable = (e) => e.data.size && parts.push(e.data);
+  rec.onstop = () => { blob = new Blob(parts, {type: kind.split(';')[0]}); $('play').src = URL.createObjectURL(blob); $('err2').textContent = ''; reading = false; show('after'); };
+  rec.start(1000); $('count').hidden = true; $('lineBox').hidden = false; line();
+}
+function line() {
+  const l = ep.lines[at], n = ep.lines[at + 1];
+  put($('now'), l.text); $('then').textContent = n ? n.text : ''; $('where').textContent = `${at + 1} من ${ep.lines.length}`;
+  $('next').textContent = n ? 'السطر اللي بعده (مسافة)' : 'خلصت (مسافة)';
+}
+async function next() { if (!reading || rec?.state !== 'recording') return; if (at + 1 < ep.lines.length) { at++; line(); } else { reading = false; await wait(500); rec.stop(); } }
+function again() { if (!reading) return; $('now').animate([{opacity: .15}, {opacity: 1}], 350); }
+
+async function send() {
+  $('send').disabled = $('redo').disabled = true; $('send').textContent = 'بيتبعت...'; let msg = 'المصنع مش شغال على الماك ده. جرّب تاني بعد دقيقة.';
+  try { const r = await fetch('/api/record?id=' + encodeURIComponent(ep.id), {method: 'POST', body: blob, headers: {'Content-Type': blob.type}}), d = await r.json(); msg = r.ok ? '' : d.error; } catch {}
+  $('send').disabled = $('redo').disabled = false; $('send').textContent = 'ابعته للمصنع';
+  if (msg) { $('err2').textContent = msg; return; }
+  stream.getTracks().forEach((t) => t.stop()); show('done');
+}
+$('start').onclick = start; $('next').onclick = next; $('again').onclick = again; $('send').onclick = send; $('redo').onclick = () => { show('ready'); };
+$('cams').onchange = $('mics').onchange = camera;
+addEventListener('keydown', (e) => { if (!reading) return; if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) next(); } else if (e.code === 'KeyR' && !e.repeat) again(); });
+load();
+</script>
+</html>

@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""The factory's engine on the Mac. It keeps running in the background (see install.sh).
+
+It asks n8n for new messages, serves the recording page on this Mac only, builds episodes, and sends them for approval.
+Nothing is ever published without a button that the owner presses in Telegram.
+"""
+import contextlib
+import datetime
+import fcntl
+import glob
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import time
+import traceback
+import zoneinfo
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import bot
+from common import ROOT, Stop, load, save
+
+JOBS, OUT = os.path.join(ROOT, 'jobs'), os.path.join(ROOT, 'out')
+WAIT = 20                                            # seconds between two looks at n8n
+CAIRO = zoneinfo.ZoneInfo('Africa/Cairo')
+MAX_TRIES = 2
+ID = re.compile(r'^[a-z0-9-]{3,60}$')
+
+
+def episodes():
+    """All ready episodes: matches first (they get old quickly), then plays in the order of episodes/order.txt."""
+    packs = {}
+    for f in sorted(glob.glob(os.path.join(ROOT, 'episodes', '*.json'))):
+        try:
+            p = load(f)
+            check_pack(p)
+            packs[p['id']] = p
+        except (ValueError, KeyError, TypeError) as e:
+            print('skipping', os.path.basename(f), e)
+    order = os.path.join(ROOT, 'episodes', 'order.txt')
+    names = []
+    if os.path.exists(order):
+        with open(order, encoding='utf-8') as f:
+            names = f.read().split()
+    rank = {n: i for i, n in enumerate(names)}
+    return dict(sorted(packs.items(), key=lambda kv: (kv[1]['kind'] != 'match', rank.get(kv[0], 999), kv[0])))
+
+
+def check_pack(p):
+    if not ID.match(p['id']) or p['kind'] not in ('match', 'play'):
+        raise ValueError('bad id or kind')
+    if not 3 <= len(p['lines']) <= 14 or not all(x['text'].strip() for x in p['lines']):
+        raise ValueError('bad lines')
+    for k in ('title', 'why', 'description', 'hashtags', 'drop', 'scene', 'shots', 'show', 'kits', 'credit'):
+        p[k]
+
+
+class Factory:
+    """The state of every episode, saved after each change."""
+
+    def __init__(self, line, home=JOBS):
+        self.line, self.home, self.lock = line, home, threading.RLock()
+        self.file = os.path.join(home, 'state.json')
+        self.s = load(self.file) if os.path.exists(self.file) else dict(seen=0, jobs={})
+        self.packs, self.fails = episodes(), {}
+
+    def keep(self):
+        save(self.file, self.s)
+
+    def job(self, i):
+        return self.s['jobs'].get(i)
+
+    def current(self):
+        """The one episode that is waiting for his recording or his decision."""
+        live = [j for j in self.s['jobs'].values() if j['status'] in ('sent', 'retake', 'recorded', 'built', 'review') and j['id'] in self.packs]
+        return max(live, key=lambda j: j['touched'], default=None)
+
+    def waiting(self):
+        j = self.current()
+        return j if j and j['status'] in ('sent', 'retake') else None
+
+    def upcoming(self, without=()):
+        """The next episode that he has not seen. Skipped ones come back at the end."""
+        done = {i for i, j in self.s['jobs'].items() if j['status'] != 'later'}
+        fresh = [p for i, p in self.packs.items() if i not in self.s['jobs'] and i not in without]
+        later = [p for i, p in self.packs.items() if i in self.s['jobs'] and i not in done and i not in without]
+        return (fresh + sorted(later, key=lambda p: self.s['jobs'][p['id']]['touched']) or [None])[0]
+
+    def move(self, i, status, **more):
+        with self.lock:
+            j = self.s['jobs'].setdefault(i, dict(id=i, videos=[], rev=0, tries=0))
+            j.update(status=status, touched=time.time(), **more)
+            self.keep()
+            return j
+
+    # ---- what n8n should send at nine o'clock, even if this Mac is asleep
+    def morning(self):
+        j = self.waiting()
+        if j:
+            return bot.card(self.packs[j['id']], again=True)
+        p = self.upcoming()
+        return bot.card(p) if p else None
+
+    # ---- messages
+    def handle(self, e):
+        if e['seq'] <= self.s['seen']:
+            return
+        try:
+            getattr(self, 'on_' + e['type'], self.on_other)(e)
+        except Stop as x:
+            self.line.say(str(x))
+        except Exception:                            # try twice more, then tell him instead of going round in circles
+            self.fails[e['seq']] = self.fails.get(e['seq'], 0) + 1
+            if self.fails[e['seq']] < 3:
+                raise
+            traceback.print_exc()
+            self.line.say('⚠️ معرفتش أنفّذ آخر حاجة بعتّها. جرّبها تاني، ولو اتكررت قول لـ Claude.')
+        self.s['seen'] = max(self.s['seen'], e['seq'])
+        self.keep()
+
+    def on_other(self, e):
+        pass
+
+    def on_sent(self, e):                            # n8n sent the morning card by itself
+        if e['id'] in self.packs and not self.waiting():
+            self.move(e['id'], 'sent')
+
+    def on_text(self, e):
+        t = e['text'].strip().lower()
+        if t in ('جديد', 'حلقة', 'new', 'next', '/new'):
+            j = self.waiting()
+            self.offer(self.packs[j['id']] if j else self.upcoming(), again=bool(j))
+        elif t in ('حالة', 'الحالة', 'status', '/status'):
+            self.line.say(self.report())
+        else:
+            self.line.say(bot.HELP)
+
+    def offer(self, pack, again=False):
+        if pack is None:
+            self.line.say('خلصت كل الحلقات الجاهزة 👏 قول لـ Claude يجهّزلك غيرها.')
+            return
+        c = bot.card(pack, again)
+        self.line.ask('send', dict(text=c['text'], buttons=c['buttons']))
+        if not again:
+            self.move(pack['id'], 'sent')
+
+    def on_button(self, e):
+        what, _, rest = e['data'].partition(':')
+        i, _, rev = rest.partition(':')
+        j = self.job(i)
+        if i not in self.packs or (rev and j and str(j['rev']) != rev):
+            self.line.say('الزرار ده بتاع نسخة قديمة. استخدم آخر رسالة.')
+            return
+        pack = self.packs[i]
+        if what == 'next':
+            if j and j['status'] not in ('sent', 'retake'):
+                return
+            self.move(i, 'later')
+            self.offer(self.upcoming(without={i}) or pack)
+        elif what == 'skip':
+            if j and j['status'] in ('sent', 'retake'):
+                self.move(i, 'later')
+            self.line.say('ماشي. هبعتلك غيرها بكرة الساعة 9.')
+        elif what == 'redo' and j and j['status'] == 'review':
+            self.move(i, 'retake', wanted=None)
+            self.line.say(f'سجّل السطر اللي عايز تغيّره بس، وأنا هحطه مكان القديم:\n\n{bot.script(pack)}\n\nمن {bot.PAGE} أو ابعت فيديو هنا.')
+        elif what == 'drop' and j:
+            self.move(i, 'dropped')
+            self.tidy(i)
+            self.line.say('اتلغت.')
+        elif what == 'ok' and j and j['status'] == 'review':
+            self.approve(j, pack)
+        elif what in ('pub', 'priv') and j and j['status'] == 'approved':
+            self.publish(j, pack, 'public' if what == 'pub' else 'private')
+
+    def on_video(self, e):
+        j = self.waiting() or (self.current() if self.current() and self.current()['status'] == 'review' else None)
+        if not j:
+            self.line.say('مفيش حلقة مستنية تسجيل دلوقتي. اكتب "جديد" الأول، وأنا أبعتلك السكريبت.')
+            return
+        folder = os.path.join(self.home, j['id'])
+        os.makedirs(folder, exist_ok=True)
+        self.add_video(j['id'], self.line.fetch(e['file_id'], os.path.join(folder, f'rec_{len(j["videos"]) + 1}.mp4')))
+
+    def on_document(self, e):
+        """An episode file that Claude made on a match day."""
+        path = self.line.fetch(e['file_id'], os.path.join(self.home, 'incoming.json'))
+        try:
+            p = load(path)
+            check_pack(p)
+        except (ValueError, KeyError, TypeError):
+            raise Stop('الملف ده مش ملف حلقة. ابعت الملف اللي Claude عملهولك زي ما هو.')
+        save(os.path.join(ROOT, 'episodes', p['id'] + '.json'), p, compact=True)
+        self.packs = episodes()
+        self.offer(self.packs[p['id']])
+
+    def add_video(self, i, path):
+        with self.lock:
+            j = self.job(i)
+            self.move(i, 'recorded', videos=j['videos'] + [os.path.basename(path)], tries=0)
+
+    def report(self):
+        names = dict(sent='مستنية تسجيلك', retake='محتاجة تسجيل قصير كمان', recorded='بتتعمل دلوقتي', built='في الطريق ليك', review='مستنية موافقتك', approved='جاهزة للنشر', published='اتنشرت')
+        rows = [f'• {self.packs[j["id"]]["title"]}: {names[j["status"]]}' for j in sorted(self.s['jobs'].values(), key=lambda j: -j['touched']) if j['status'] in names and j['id'] in self.packs][:6]
+        left = sum(1 for i in self.packs if i not in self.s['jobs'])
+        return '\n'.join(rows or ['لسه مفيش حلقات بدأت.']) + f'\n\nحلقات جاهزة لسه مشفتهاش: {left}'
+
+    # ---- building
+    @contextlib.contextmanager
+    def still_here(self):
+        """A build takes minutes. Keep telling n8n that the Mac is awake; new messages wait there until the build ends."""
+        done = threading.Event()
+
+        def beat():
+            while not done.wait(60):
+                with contextlib.suppress(Exception):
+                    self.line.ask('pull', dict(seen=self.s['seen'], next=self.morning()))
+        threading.Thread(target=beat, daemon=True).start()
+        try:
+            yield
+        finally:
+            done.set()
+
+    def build_one(self):
+        """Build the oldest recorded episode. Runs in its own process, so a crash never stops the factory."""
+        ready = next((j for j in self.s['jobs'].values() if j['status'] == 'built'), None)
+        if ready:                                    # finished earlier, but the internet was down
+            self.hand_in(ready)
+            return True
+        todo = [j for j in self.s['jobs'].values() if j['status'] == 'recorded' and j['id'] in self.packs]
+        if not todo:
+            return False
+        j = min(todo, key=lambda j: j['touched'])
+        pack, folder = self.packs[j['id']], os.path.join(self.home, j['id'])
+        videos = [os.path.join(folder, v) for v in j['videos']]
+        result = os.path.join(folder, 'result.json')
+        if os.path.exists(result):
+            os.remove(result)
+        with open(os.path.join(folder, 'build.log'), 'a', encoding='utf-8') as log, self.still_here():
+            try:
+                awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []      # the Mac must not fall asleep in the middle
+                subprocess.run([*awake, sys.executable, os.path.join(ROOT, 'tools', 'make_episode.py'), os.path.join(ROOT, 'episodes', j['id'] + '.json'), folder, *videos], stdout=log, stderr=log, timeout=3600)
+            except subprocess.TimeoutExpired:
+                pass
+        if j['status'] != 'recorded' or len(self.job(j['id'])['videos']) != len(videos):
+            return True                              # he cancelled, or sent another recording meanwhile
+        r = load(result) if os.path.exists(result) else dict(status='crash')
+        self.deliver(j, pack, r)
+        return True
+
+    def deliver(self, j, pack, r):
+        i = j['id']
+        if r['status'] == 'ready':
+            rev = j['rev'] + 1
+            os.makedirs(OUT, exist_ok=True)
+            video = os.path.join(OUT, f'{i}_v{rev}.mp4')
+            os.replace(r['video'], video)
+            save(video[:-4] + '.upload.json', bot.package(pack))
+            self.hand_in(self.move(i, 'built', rev=rev, caption=bot.review(pack, r)))
+        elif r['status'] == 'retake':
+            self.move(i, 'retake', wanted=r['lines'] + r['unclear'])
+            self.line.say(bot.retake(pack, r['lines'], r['unclear']))
+        elif r['status'] == 'problem':
+            self.move(i, 'retake', wanted=None, videos=[])
+            self.line.say(f'⚠️ {r["message"]}')
+        elif j['tries'] + 1 < MAX_TRIES:
+            self.move(i, 'recorded', tries=j['tries'] + 1)
+        else:
+            self.move(i, 'broken')
+            self.line.say(f'⚠️ حلقة "{pack["title"]}" وقفت مني مرتين وأنا ببنيها. تسجيلك محفوظ. ابعت لـ Claude الملف ده من الماك:\n{os.path.join(self.home, i, "build.log")}')
+
+    def hand_in(self, j):
+        i, rev = j['id'], j['rev']
+        self.line.video(os.path.join(OUT, f'{i}_v{rev}.mp4'), j['caption'], [[('✅ موافق', f'ok:{i}:{rev}')], [('🎙 أعيد سطر', f'redo:{i}:{rev}'), ('❌ إلغاء', f'drop:{i}:{rev}')]])
+        self.move(i, 'review')
+
+    # ---- after his approval
+    def tidy(self, i):
+        """Free the disk: the recordings and the finished videos stay, the work files go."""
+        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json'):
+            for f in glob.glob(os.path.join(self.home, i, pattern)):
+                os.remove(f)
+
+    def approve(self, j, pack):
+        i, rev = j['id'], j['rev']
+        self.move(i, 'approved')
+        self.tidy(i)
+        p = bot.package(pack)
+        text = f'✅ اتوافق عليها.\n\n📌 العنوان:\n{p["title"]}\n\n📝 الوصف:\n{p["description"]}'
+        if os.path.exists(os.path.join(bot.CONFIG, 'youtube_token.json')):
+            self.line.say(text, [[('🌍 انشر عام', f'pub:{i}:{rev}'), ('🔒 ارفع خاص', f'priv:{i}:{rev}')]])
+        else:
+            self.line.say(text + '\n\nانزّل الفيديو من الرسالة اللي فوق، وارفعه من تطبيق يوتيوب على قناة Box to Box.')
+
+    def publish(self, j, pack, privacy):
+        p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'youtube_upload.py'), j['id'], str(j['rev']), privacy], capture_output=True, text=True, timeout=3600)
+        link = re.search(r'https://youtu\.be/[\w-]+', p.stdout)
+        if p.returncode or not link:
+            print('youtube:', p.stdout[-500:], p.stderr[-500:])
+            self.line.say('⚠️ يوتيوب مقبلش الفيديو. افتح YouTube Studio وشوف هو موجود ولا لأ، قبل ما تجرب تاني.')
+            return
+        self.move(j['id'], 'published', link=link.group(0))
+        self.line.say(('🌍 نزلت: ' if privacy == 'public' else '🔒 اترفعت خاص: ') + link.group(0))
+
+
+def refresh_episodes(day):
+    """Once a day: fetch new episode files from GitHub. Only data in episodes/ is taken, never code."""
+    if not os.path.isdir(os.path.join(ROOT, '.git')):
+        return
+    git = lambda *a: subprocess.run(['git', '-C', ROOT, *a], capture_output=True, text=True, timeout=120, env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
+    if git('fetch', '-q', 'origin', 'main').returncode == 0:
+        git('checkout', '-q', 'origin/main', '--', 'episodes')
+
+
+def main():
+    os.makedirs(JOBS, exist_ok=True)
+    guard = open(os.path.join(JOBS, '.worker.lock'), 'w')
+    try:
+        fcntl.flock(guard, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit('already running')
+    line = bot.Line(bot.config())
+    f = Factory(line)
+    import page
+    page.serve(f)
+    day, quiet = None, 0
+    while True:
+        try:
+            today = datetime.datetime.now(CAIRO).date()
+            if today != day:
+                refresh_episodes(today)
+                f.packs, day = episodes(), today
+            r = line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
+            for e in sorted(r.get('events', []), key=lambda e: e['seq']):
+                f.handle(e)
+            busy = f.build_one()
+            quiet = 0
+        except KeyboardInterrupt:
+            return
+        except Exception as e:                       # no internet, n8n restarting ...: say it once in the log and try again
+            busy, quiet = False, quiet + 1
+            if quiet in (1, 10, 100):
+                print(datetime.datetime.now().isoformat(timespec='seconds'), type(e).__name__, str(e)[:300], flush=True)
+                if not isinstance(e, OSError):
+                    traceback.print_exc()
+        if not busy:
+            page.wait(WAIT if quiet < 5 else 60)     # a new recording on the page wakes the loop at once
+
+
+if __name__ == '__main__':
+    if sys.argv[1:] == ['--check']:
+        print(len(episodes()), 'episodes ready;', 'config ok' if bot.config() else '')
+    else:
+        main()

@@ -1,0 +1,123 @@
+#!/usr/bin/env python3
+"""One command from his recording to the finished Short.
+
+  python3 tools/make_episode.py <episode.json> <job folder> <recording> [another recording ...]
+
+A later recording may hold only the lines he repeated. Writes <job folder>/episode.mp4 and result.json.
+result.json has status "ready", "retake" (some lines are missing or unclear) or "problem" (with a message for him).
+"""
+import os
+import sys
+import time
+
+import numpy as np
+import soundfile as sf
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import direct
+import face
+import listen
+import sound
+import timeline
+from common import FPS, ROOT, SR, Stop, load, run, save
+
+
+def read_sound(path, out):
+    run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', path, '-vn', '-ac', '1', '-ar', SR, '-af', 'aresample=async=1:first_pts=0', '-c:a', 'pcm_s16le', out)
+    y, _ = sf.read(out)
+    if len(y) < 2 * SR or np.abs(y).max() < .003:
+        raise Stop('التسجيل من غير صوت. اتأكد إن المايك شغال وسجّل تاني.')
+    return y
+
+
+def choose(recordings, lines):
+    """The best take of every line. A line in a later recording replaces the earlier one if it is clear."""
+    best = {}
+    for src, y in enumerate(recordings):
+        for take in listen.listen(y, lines)['takes']:
+            old = best.get(take['line'])
+            if old is None or take['clear'] or take['cost'] < old['cost']:
+                best[take['line']] = dict(take, src=src)
+    missing = [i for i in range(len(lines)) if i not in best]
+    return [best[i] for i in sorted(best)], missing
+
+
+def make(episode, job, videos, log=print):
+    t0, pack = time.time(), load(episode)
+    os.makedirs(job, exist_ok=True)
+    lines = pack['lines']
+    sounds = [read_sound(v, os.path.join(job, f'raw_{i}.wav')) for i, v in enumerate(videos)]
+    takes, missing = choose(sounds, lines)
+    log(f'{len(takes)} of {len(lines)} lines found ({time.time() - t0:.0f} s)')
+    unclear = [t['line'] for t in takes if not t['clear']]
+    if missing:
+        return dict(status='retake', lines=[i + 1 for i in missing], unclear=[i + 1 for i in unclear])
+    phrases = [dict(p, src=t['src']) for t in takes for p in t['phrases']]
+    # face, and how late the picture is in every recording
+    used, tracks, sync = sorted({p['src'] for p in phrases}), {}, []
+    for s in used:
+        tracks[s] = face.track(videos[s])
+        mine = [p for p in phrases if p['src'] == s]
+        late, info = face.delays(tracks[s][0], sorted(mine, key=lambda p: p['a']))
+        for p, d in zip(sorted(mine, key=lambda p: p['a']), late):
+            p['late'] = d
+        sync.append(info)
+    log(f'face and lips read ({time.time() - t0:.0f} s): {sync}')
+    tl = timeline.place(phrases, pack['drop'])
+    save(os.path.join(job, 'timeline.json'), tl)
+    v = sound.voice(sounds, tl)
+    m, order = sound.music(tl)
+    levels = sound.mix(tl, v, m, os.path.join(job, 'mix.wav'))
+    log(f'sound mixed ({time.time() - t0:.0f} s): {levels}')
+    n = int(round(tl['dur'] * FPS))
+    where = {s: i for i, s in enumerate(used)}
+    when = [(where[s], x) for s, x in (timeline.raw_time(tl, i / FPS) for i in range(n))]
+    picture = face.cut([(videos[s], *tracks[s]) for s in used], when, os.path.join(job, 'face.mp4'))
+    shut = [o + x - p['a'] for o, p in zip(tl['on'], phrases) for w in p['words'] for x in w['shut']]
+    good, total = face.on_time(os.path.join(job, 'face.mp4'), shut) if shut else (0, 0)
+    picture['lips_on_time'] = f'{good}/{total}'
+    name = os.path.basename(os.path.abspath(job))
+    props, play = direct.props(pack, tl, face=f'job-{name}/face.mp4')
+    save(os.path.join(job, 'props.json'), props, compact=True)
+    log(f'drawing planned ({time.time() - t0:.0f} s): {picture} {play}')
+    run('node', os.path.join(ROOT, 'tools', 'render.mjs'), job)
+    out = os.path.join(job, 'episode.mp4')
+    run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', os.path.join(job, 'picture.mp4'), '-i', os.path.join(job, 'mix.wav'), '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '192k', '-shortest', '-movflags', '+faststart', out)
+    qa = run_qa(out, tl['dur'])
+    log(f'finished ({time.time() - t0:.0f} s)')
+    size = os.path.getsize(out) / 1e6
+    notes = []
+    if good < .7 * total:
+        notes.append('lips')
+    if unclear:
+        notes.append('unclear')
+    if size > 49:
+        notes.append('large')
+    return dict(status='ready' if qa['ok'] else 'problem', message=None if qa['ok'] else 'الفيديو طلع بس الفحص الأخير وقفه: ' + '، '.join(qa['failed']), video=out, seconds=round(tl['dur'], 1), megabytes=round(size, 1),
+                unclear=[i + 1 for i in unclear], notes=notes, sync=sync, levels=levels, music=order, picture=picture, play=play, qa=qa, took=round(time.time() - t0))
+
+
+def run_qa(video, dur):
+    import subprocess
+    p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'qa_video.py'), video, '--expect-duration', f'{dur:.3f}'], capture_output=True, text=True)
+    failed = [x[5:].split('  [')[0] for x in p.stdout.splitlines() if x.startswith('FAIL ')]
+    if p.returncode and not failed:
+        failed = [p.stderr.strip()[-200:] or 'the check did not run']
+    return dict(ok=not failed, failed=failed)
+
+
+def main(argv):
+    if len(argv) < 3:
+        raise SystemExit(__doc__)
+    episode, job, videos = argv[0], argv[1], argv[2:]
+    try:
+        r = make(episode, job, videos)
+    except Stop as e:
+        r = dict(status='problem', message=str(e))
+    save(os.path.join(job, 'result.json'), r)
+    print({k: v for k, v in r.items() if k != 'qa'})
+    return 0 if r['status'] == 'ready' else 2
+
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

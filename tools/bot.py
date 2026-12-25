@@ -1,0 +1,121 @@
+"""Everything the bot says, and the thin line to n8n. n8n only carries messages; all decisions are made on the Mac."""
+import json
+import os
+import subprocess
+import time
+import urllib.error
+import urllib.request
+
+from common import Stop, load
+
+CONFIG = os.path.expanduser(os.environ.get('B2B_CONFIG', '~/.config/box-to-box'))
+PAGE = 'http://localhost:8799'
+
+
+def config():
+    path = os.path.join(CONFIG, 'worker.json')
+    if not os.path.exists(path):
+        raise SystemExit(f'Missing {path}. Run install.sh first.')
+    return load(path)
+
+
+class Line:
+    """Talks to the n8n workflow. Every request carries this Mac's own key, which the owner approved in Telegram."""
+
+    def __init__(self, cfg):
+        self.base, self.key = cfg['base'].rstrip('/'), cfg['key']
+
+    def ask(self, path, data, raw=False, timeout=60):
+        req = urllib.request.Request(f'{self.base}/{path}', data=json.dumps(data, ensure_ascii=False).encode(),
+                                     headers={'Content-Type': 'application/json', 'x-worker-key': self.key, 'User-Agent': 'box-to-box'})
+        for left in (2, 1, 0):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    body = r.read()
+                return body if raw else json.loads(body or b'{}')
+            except urllib.error.HTTPError as e:
+                if e.code < 500 or not left:         # 4xx will not get better by asking again
+                    raise
+            except urllib.error.URLError:
+                if not left:
+                    raise
+            time.sleep(3)
+
+    def say(self, text, buttons=()):
+        """buttons: rows of (label, data): none, or exactly two, because the n8n nodes have fixed places for them."""
+        assert sum(map(len, buttons)) in (0, 2)
+        return self.ask('send', dict(text=text, buttons=[[dict(text=t, data=d) for t, d in row] for row in buttons]))
+
+    def video(self, path, caption, buttons):
+        """curl streams the file, so a 40 MB video does not sit in memory. The key goes in through stdin, not the command line."""
+        rows = json.dumps([[dict(text=t, data=d) for t, d in row] for row in buttons], ensure_ascii=False)
+        p = subprocess.run(['curl', '-sS', '-m', '600', '--fail-with-body', '-H', '@-', '--form-string', f'caption={caption}', '--form-string', f'buttons={rows}', '-F', f'video=@{path};type=video/mp4', f'{self.base}/video'],
+                           input=f'x-worker-key: {self.key}\n', capture_output=True, text=True)
+        if p.returncode:
+            raise RuntimeError('the video did not reach n8n: ' + (p.stdout or p.stderr)[-300:])
+
+    def fetch(self, file_id, out):
+        data = self.ask('file', dict(file_id=file_id), raw=True, timeout=300)
+        if len(data) < 1000:
+            raise Stop('الملف وصل ناقص. ابعته تاني.')
+        with open(out, 'wb') as f:
+            f.write(data)
+        return out
+
+
+def short_rows(text, most=5):
+    """Rows of a few words, so his eyes do not travel while he reads. tools/recorder.html does the same."""
+    clauses, rows, out = [[]], [], []
+    for w in text.split():
+        clauses[-1].append(w)
+        if w[-1] in '.?!,:;':
+            clauses.append([])
+    for c in filter(None, clauses):
+        parts, i = -(-len(c) // most), 0
+        for k in range(parts):
+            n = -(-(len(c) - i) // (parts - k))
+            rows.append(c[i:i + n])
+            i += n
+    for r in rows:
+        if out and 1 in (len(out[-1]), len(r)) and len(out[-1]) + len(r) <= most:
+            out[-1] = out[-1] + r                    # no word stands alone
+        else:
+            out.append(r)
+    return [' '.join(r) for r in out]
+
+
+def script(pack, only=None):
+    return '\n\n'.join(f'{i}. ' + '\n'.join(short_rows(x['text'])) for i, x in enumerate(pack['lines'], 1) if only is None or i in only)
+
+
+def card(pack, again=False):
+    """Today's episode, ready to read."""
+    head = '⏳ لسه مستنية تسجيلك' if again else ('⚽️ حلقة ماتش' if pack['kind'] == 'match' else '☀️ حلقة النهارده')
+    text = (f'{head}: {pack["title"]}\n{pack["why"]}\n\n📖 اقرا السطور دي بصوتك:\n\n{script(pack)}\n\n'
+            f'🎙 التسجيل من الماك: {PAGE}\n(الكلام بيظهر تحت الكاميرا سطر سطر)\nأو صوّر بالموبايل وابعت الفيديو هنا.')
+    return dict(id=pack['id'], text=text, buttons=[[dict(text='🔁 حلقة تانية', data=f'next:{pack["id"]}'), dict(text='⏭ مش النهارده', data=f'skip:{pack["id"]}')]])
+
+
+def retake(pack, lines, unclear=()):
+    text = f'محتاج منك تسجيل قصير كمان. السطور دي مسمعتهاش:\n\n{script(pack, set(lines))}'
+    if unclear:
+        text += f'\n\nودي مش واضحة قوي، عيدها بالمرة:\n\n{script(pack, set(unclear))}'
+    return text + f'\n\nسجّل السطور دي بس، من {PAGE} أو ابعت فيديو هنا.'
+
+
+def review(pack, r):
+    text = f'🎬 {pack["title"]}\n{r["seconds"]:.0f} ثانية، والفحص عدّى.'
+    if r.get('unclear'):
+        text += '\n\n👂 السطر ده مش واضح قوي:\n' + script(pack, set(r['unclear'])) + '\nلو مش عاجبك دوس "أعيد سطر".'
+    if 'lips' in r.get('notes', []):
+        text += '\n\n👄 مش متأكد إن الشفايف مظبوطة مع الصوت. بص عليها قبل ما توافق.'
+    return text
+
+
+def package(pack):
+    """Title and description for YouTube."""
+    tags = ' '.join(pack['hashtags'])
+    return dict(title=pack['title'], description=f'{pack["description"]}\n\n{tags}', hashtags=pack['hashtags'], language='en')
+
+
+HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n• اكتب "حالة" عشان تعرف وصلت لفين.')
