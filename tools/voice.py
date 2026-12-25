@@ -6,8 +6,10 @@ It runs on this Mac with an open voice model (Kokoro), so it costs nothing and s
 """
 import hashlib
 import os
+import re
 import shutil
 import sys
+import unicodedata
 
 import numpy as np
 
@@ -16,6 +18,45 @@ from common import ROOT, load, model, run
 FOLDER = os.path.join(ROOT, 'jobs', 'voice')
 VOICE, LANG, RATE = 'am_fenrir', 'en-us', 24000
 KEEP = 25                                            # scripts whose voice stays on the disk
+
+# Names that their spelling hides, the way English commentators say them. An episode can bring more in pack['sounds'].
+SAID = dict(line.split() for line in '''
+guimaraes ɡˌɪməɹˈaɪʃ        havertz hˈɑːvɜːts           odegaard ˈɜːdəɡˌɑːɹd       eze ˈɛzeɪ                 gyokeres jˈɜːkəɹɛʃ       hincapie ˌɪŋkəpiˈeɪ
+tzolis tsˈoʊlɪs             trossard tɹˈɒsɑːɹd          calafiori kˌæləfiˈɔːɹi     zubimendi zˌuːbɪmˈɛndi    raya ɹˈaɪə               cherki ʃɛɹkˈiː
+gvardiol ɡvˈɑːɹdiˌɔːl       reijnders ɹˈaɪndɚz          donnarumma dˌɒnəɹˈuːmə     ndiaye ˈɛndʒaɪ            marmoush mɑːɹmˈuːʃ       savinho sævˈiːnjoʊ
+cunha kˈuːnjə               amad ˈæmæd                  maguire məɡwˈaɪɚ           salah sˈælɑː              wirtz vˈɪɹts             isak ˈiːsæk
+ekitike ˌɛkɪtˈiːkeɪ         gravenberch ɡɹˈævənbɜːk     szoboszlai sˈoʊboʊslˌaɪ    caicedo kaɪsˈeɪdoʊ        cucurella kˌuːkəɹˈɛlə    joao ʒuːˈaʊ
+neto nˈɛtoʊ                 mbappe əmbˈæpeɪ             vinicius vɪnˈiːsiəs        valverde vælvˈɛɹdeɪ       courtois kʊɹtwˈɑː        yamal jæmˈɑːl
+raphinha ɹɑːfˈiːnjə         lewandowski lˌɛvəndˈɒfski   dembele dɛmbˈɛleɪ          kvaratskhelia kvˌɑːɹətskˈɛliə   vitinha vɪtˈiːnjə   doue duːˈeɪ
+musiala mˌuːsiˈɑːlə         olise oʊlˈiːseɪ             kimmich kˈɪmɪk             upamecano ˌuːpəmɛkˈɑːnoʊ  dijk dˈaɪk               bruyne bɹˈɔɪnə
+'''.replace('  ', '\n').split('\n') if line.strip())
+STAND_IN = {'Bob': 'bˈɑːb', 'Meg': 'mˈɛɡ', 'Ted': 'tˈɛd', 'Kit': 'kˈɪt'}      # plain words that hold a name's place while the rest of the line is read
+
+
+def plain(name):
+    return re.sub(r'[^a-z]', '', re.sub(r"['’]s$", '', unicodedata.normalize('NFKD', name.replace('Ø', 'O').replace('ø', 'o').strip('.,!?:;')).encode('ascii', 'ignore').decode().lower()))
+
+
+def names(pack):
+    """{plain name: sounds} for the names in this script."""
+    known = {**{plain(k): v for k, v in (pack.get('sounds') or {}).items()}, **SAID}
+    return {n: known[n] for x in pack['lines'] for n in map(plain, x['text'].split()) if n in known}
+
+
+def sounds(tokenizer, text, shown, known):
+    """The sounds of one line. `text` is what is read, `shown` the same words with the names spelled properly."""
+    words, held = text.split(), []
+    for k, w in enumerate(shown.split()):
+        if plain(w) in known and len(held) < len(STAND_IN) and k < len(words):
+            stand = list(STAND_IN)[len(held)]
+            held.append((stand, known[plain(w)]))
+            words[k] = stand + ("'s" if re.search(r"['’]s\W*$", w) else '') + ''.join(re.findall(r'[.,!?:;]+$', words[k]))
+    out = tokenizer.phonemize(' '.join(words), LANG)
+    for stand, said in held:
+        if out.count(STAND_IN[stand]) != 1:          # something else sounds like it: better the plain spelling
+            return tokenizer.phonemize(text, LANG)
+        out = out.replace(STAND_IN[stand], said)
+    return out
 
 
 def plan(pack):
@@ -31,7 +72,7 @@ def plan(pack):
 
 
 def folder(pack):
-    version = hashlib.sha256(repr((VOICE, plan(pack))).encode()).hexdigest()[:8]
+    version = hashlib.sha256(repr((VOICE, plan(pack), sorted(names(pack).items()))).encode()).hexdigest()[:8]
     return os.path.join(FOLDER, f'{pack["id"]}-{version}')
 
 
@@ -55,11 +96,11 @@ def make(pack):
     if ready(pack):
         return folder(pack)
     from kokoro_onnx import Kokoro
-    speaker, tmp, whole = Kokoro(model('voice.onnx'), model('voices.bin')), folder(pack) + '.part', []
+    speaker, tmp, whole, known = Kokoro(model('voice.onnx'), model('voices.bin')), folder(pack) + '.part', [], names(pack)
     shutil.rmtree(tmp, ignore_errors=True)
     os.makedirs(tmp)
     for n, (text, speed, loud, pause) in enumerate(plan(pack), 1):
-        y, rate = speaker.create(text, voice=VOICE, speed=speed, lang=LANG)
+        y, rate = speaker.create(sounds(speaker.tokenizer, text, pack['lines'][n - 1]['text'], known), voice=VOICE, speed=speed, lang=LANG, is_phonemes=True)
         if rate != RATE or len(y) < .15 * RATE or not np.isfinite(y).all():
             raise RuntimeError(f'line {n} has no usable voice')
         y = y / np.abs(y).max() * loud
