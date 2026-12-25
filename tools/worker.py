@@ -92,6 +92,7 @@ class Factory:
         self.packs, self.fails, self.restart = episodes(), {}, False
         self.maker, self.asked = None, False         # the program that writes a new episode in the background
         self.reader, self.voiced = None, {}          # the program that reads a script aloud, and how often it tried each script
+        self.painter = None                          # the program that draws a sheet of small pictures of an episode
 
     def keep(self):
         save(self.file, self.s)
@@ -265,6 +266,16 @@ class Factory:
         folder = os.path.join(self.home, i)
         result = os.path.join(folder, 'result.json')
         return dict(job=self.job(i), result=load(result) if os.path.exists(result) else None, build=tail(os.path.join(folder, 'build.log'), 60), pack=self.packs[i])
+
+    def look(self, i):
+        """A sheet of small pictures of an episode, for whoever checks the drawing before he records. The first call only starts it."""
+        out = os.path.join(JOBS, 'look', i + '.jpg')
+        if os.path.exists(out) and os.path.getmtime(out) > os.path.getmtime(path_of(i)):
+            return out
+        if not self.painter or self.painter.poll() is not None:
+            os.makedirs(os.path.dirname(out), exist_ok=True)
+            with open(out[:-4] + '.log', 'w', encoding='utf-8') as log:
+                self.painter = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'plays', 'preview.py'), path_of(i), out], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
 
     def health(self):
         """For http://localhost:8799/status, on this Mac only. No keys and no addresses."""

@@ -1,5 +1,5 @@
 """The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit.
-/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing and /status/<id> how one episode is doing, for whoever repairs it."""
+/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing and /status/<id> how one episode is doing, /status/<id>/look what it looks like, for whoever repairs it."""
 import html
 import http.server
 import json
@@ -61,8 +61,15 @@ def handler(factory):
                 return self.reply(200, factory.health())
             if url.path.startswith('/voice/'):
                 return self.read_aloud(*url.path.split('/')[2:4])
-            if url.path.startswith('/status/') and url.path[8:] in factory.packs:
-                return self.reply(200, factory.about(url.path[8:]))
+            i, _, part = url.path.removeprefix('/status/').partition('/')
+            if url.path.startswith('/status/') and i in factory.packs and part in ('', 'look'):
+                if not part:
+                    return self.reply(200, factory.about(i))
+                sheet = factory.look(i)
+                if not sheet:
+                    return self.reply(202, dict(drawing='ask again in half a minute'))
+                with open(sheet, 'rb') as f:
+                    return self.reply(200, f.read(), 'image/jpeg')
             if url.path == '/youtube':
                 return self.to_google()
             if url.path == '/youtube/back':
