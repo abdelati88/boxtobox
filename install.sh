@@ -33,6 +33,7 @@ say "4/6 بجرّب المصنع على الماك"
 
 say "5/6 بربط الماك بالبوت"
 .venv/bin/python tools/pair.py "${1:-}"
+.venv/bin/python tools/youtube_auth.py --pick || true     # if macOS asks about the Downloads folder: OK
 
 say "6/6 بشغّل المصنع في الخلفية"
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"

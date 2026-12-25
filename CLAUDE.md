@@ -7,7 +7,8 @@
 5. **Every number in a script is measured.** `tools/plays/week1.py` checks each claim against the tracking data (`check(...)`). A claim that cannot be checked is not written.
 6. **Render only with the official chrome-headless-shell.** A desktop Chrome drops frames into the video.
 7. **His recordings are private.** `jobs/` and `out/` never leave this Mac except to his own Telegram chat and, after his button, to his own channel.
-8. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
+8. **New code reaches the Mac only through his "ركّبه" button** (`tools/update.py`), and only if `tests/test_factory.py` passes there. Put one plain Arabic line about the change on top of `NEWS.txt`; he reads it on the button. Files in `episodes/` arrive every day without a question, so they hold data only.
+9. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
 
 ## Map
 
@@ -19,6 +20,7 @@
 | The engine on the Mac, the recording page | `tools/worker.py`, `tools/page.py`, `tools/recorder.html` |
 | What the bot says | `tools/bot.py` |
 | The messenger | `n8n/` |
+| Linking YouTube, uploading after his button | `tools/youtube_auth.py`, `tools/youtube_upload.py` |
 | New plays from open data | `tools/plays/week1.py`, preview with `tools/plays/preview.py` |
 
 ## Tests

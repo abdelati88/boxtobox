@@ -19,6 +19,7 @@
 |---|---|
 | جديد | يبعتلك حلقة دلوقتي |
 | حالة | يقولك وصلت لفين |
+| تحديث | يشوف لو فيه نسخة أحدث من المصنع، ويركّبها لو وافقت |
 
 ## التركيب على الماك (مرة واحدة)
 
@@ -27,7 +28,7 @@
 </div>
 
 ```
-git clone https://github.com/abdelati88/boxtobox.git ~/box-to-box && bash ~/box-to-box/install.sh <n8n address>
+cd ~ && { [ -d box-to-box ] || git clone https://github.com/abdelati88/boxtobox.git box-to-box; } && git -C box-to-box pull -q --ff-only && bash box-to-box/install.sh <n8n address>
 ```
 
 <div dir="rtl">
@@ -36,12 +37,13 @@ git clone https://github.com/abdelati88/boxtobox.git ~/box-to-box && bash ~/box-
 
 لو عايز توقفه: `bash ~/box-to-box/uninstall.sh`
 
-## زرار النشر على يوتيوب (اختياري)
+نفس السطر ينفع يتكرر في أي وقت. وبعد أول مرة، أي نسخة جديدة بتيجي بزرار من البوت من غير Terminal.
 
-من غيره بتنزّل الفيديو من تليجرام وترفعه من تطبيق يوتيوب. لو عايز الزرار:
+## زرار النشر على يوتيوب
 
-1. حط ملف OAuth من نوع Desktop app في `~/.config/box-to-box/youtube_client.json`
-2. شغّل `~/box-to-box/.venv/bin/python ~/box-to-box/tools/youtube_auth.py` واختار قناة Box to Box. أي قناة تانية بيرفضها.
+مرة واحدة من الماك: افتح http://localhost:8799/youtube واختار حساب القناة ووافق. أي قناة غير Box to Box بيرفضها.
+
+محتاج مفتاح Google من نوع Desktop app في `~/.config/box-to-box/youtube_client.json`. لو الملف لسه في Downloads، التركيب بينقله لوحده.
 
 </div>
 
