@@ -296,6 +296,7 @@ class Move:
             for j, i in enumerate(ids):
                 if i in named and self.people[i]['team'] == 'att':
                     need[team, j] = 2.6
+                    need[~team, j] = 4.5             # a teammate does not stand next to the man of the story
                     for t, gap in free.get(i, []):
                         near = np.exp(-((self.t - t) / 1.1) ** 2)
                         need[team, j] = np.maximum(need[team, j], 2.6 + (gap - 2.6) * near)
