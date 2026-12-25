@@ -42,11 +42,11 @@ def nulls(x, s):
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used'), (supply, 'worth'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'))]
         supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
             self.games = wiki.matches(None, 'Arsenal F.C.', f.read())
-        self.asked, self.quiet = [], contextlib.redirect_stdout(io.StringIO())
+        self.asked, self.starts, self.quiet = [], [], contextlib.redirect_stdout(io.StringIO())
         self.quiet.__enter__()
         sources.verify, wiki.squad = lambda s: [(i, None) for i in range(len(s))], lambda a: SQUADS.get(a, [])
         self.good, text = example('example_match.json', '{"phase"')
@@ -61,11 +61,19 @@ class Auto(unittest.TestCase):
         shutil.rmtree(self.dir)
 
     def answers(self, *scripts, problems=()):
-        scripts, problems = list(scripts), list(problems)
+        scripts, problems, last = list(scripts), list(problems), []
 
         def ask(task, prompt, schema, web=False):
             self.asked.append((task, prompt, web))
-            a = self.found if 'research' in task else dict(problems=problems.pop(0) if problems else []) if 'check' in task else scripts.pop(0)
+            if 'research' in task:
+                a = self.found
+            elif 'check' in task:
+                a = dict(problems=problems.pop(0) if problems else [])
+            elif 'first line' in task:               # normally the line that is there already
+                a = dict(options=['a', 'b', 'c', 'd'], line=self.starts.pop(0) if self.starts else last[-1]['lines'][0])
+            else:
+                a = scripts.pop(0)
+                last.append(a)
             brain.fits(a, schema)
             return copy.deepcopy(a)
         match.ask = writer.ask = ask
@@ -106,8 +114,21 @@ class Auto(unittest.TestCase):
         self.assertEqual({q['name']: q['n'] for q in p['scene']['players'] if q['name']}, {'Guimarães': '39', 'White': '4', 'Havertz': '29'})
         self.assertIn('approximate', p['credit'])
         self.assertEqual(stage.audit(p), [])
-        self.assertEqual([w for _, _, w in self.asked], [True, False, False])                              # only the research may use the web
+        self.assertEqual([t for t, _, w in self.asked if w], ['research 1'])                               # only the research may use the web
         worker.check_pack(p)
+
+    def test_a_better_first_line(self):
+        line = dict(self.good['lines'][0], text='Why does nobody follow number 4?', say='Why does nobody follow number four?')
+        long = dict(line, text='Look at this man now because he is the one who makes this whole goal happen for Arsenal.', say=None)
+        self.starts = [long, line]
+        self.answers(self.good)
+        self.assertEqual(match.episode(self.games[0])['lines'][0]['text'], line['text'])
+        self.assertIn('line 1 should have 5 to 14 words', [p for t, p, _ in self.asked if t.endswith('first line 2')][0])
+        self.starts = [dict(line, text='Watch number 27 here.', say='Watch number twenty-seven here.')] * 3                                     # a number from nowhere: the old line stays
+        self.answers(self.good)
+        self.assertEqual(match.episode(self.games[0])['lines'][0]['text'], self.good['lines'][0]['text'])
+        teams = ['Manchester City', 'Hull City', 'Man City', 'Hull']
+        self.assertEqual([writer.names_only(x, teams) for x in ('Man City, Hull. The ball goes right.', 'Hull City against Manchester City!', 'Hull defend with ten men. One pass is enough.')], [True, True, False])
 
     def test_mistakes_go_back_to_the_writer(self):
         wrong = copy.deepcopy(self.good)
@@ -172,8 +193,11 @@ class Auto(unittest.TestCase):
         self.assertEqual(list(worker.episodes())[0], r['id'])                                             # and it comes first
         with self.assertRaises(supply.Nothing):      # the same match is not told twice, and there are enough plays
             supply.run(['auto', '--left', '9'])
-        self.assertIn('g1927964-36634', supply.used())                                                    # it is one of the ready plays
-        supply.used, supply.worth = lambda: set(), lambda e: e['id'] == 'g1927964-36634'
+        self.assertEqual(supply.run(['match', 'Arsenal F.C.'])['id'], r['id'])                            # he asks for it: here it is, without writing it again
+        with self.assertRaises(supply.Nothing):      # and once he has seen it there is no other match
+            supply.run(['match', 'Arsenal F.C.', '--used', 'match-x,' + r['id']])
+        self.assertIn('g1927964-36634', supply.used_goals())                                              # it is one of the ready plays
+        supply.used_goals, supply.worth = lambda: set(), lambda e: e['id'] == 'g1927964-36634'
         self.answers(nulls(dict(a, slug='one-two'), writer.PLAY_SCHEMA))
         r = supply.run(['auto', '--left', '2'])
         self.assertEqual((r['kind'], r['id']), ('play', 'play-one-two'))

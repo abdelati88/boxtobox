@@ -19,6 +19,7 @@ sys.path[:0] = [os.path.join(ROOT, 'tests'), os.path.join(ROOT, 'tools'), os.pat
 import bot
 import page
 import update
+import voice
 import worker
 import youtube_auth
 from common import Stop
@@ -26,7 +27,7 @@ from common import Stop
 
 class FakeLine:
     def __init__(self):
-        self.sent, self.videos, self.file = [], [], b'v' * 5000
+        self.sent, self.videos, self.voices, self.file = [], [], [], b'v' * 5000
 
     def ask(self, path, data, raw=False, timeout=0):
         self.sent.append((data.get('text', ''), [b['data'] for r in data.get('buttons', []) for b in r]))
@@ -37,6 +38,10 @@ class FakeLine:
     def video(self, path, caption, buttons):
         assert os.path.exists(path)
         self.videos.append((os.path.basename(path), caption, [d for r in buttons for _, d in r]))
+
+    def voice(self, path, caption, title):
+        assert os.path.exists(path)
+        self.voices.append(title)
 
     def fetch(self, file_id, out):
         with open(out, 'wb') as f:
@@ -54,11 +59,12 @@ class Talk(unittest.TestCase):
         self.old_out, worker.OUT = worker.OUT, os.path.join(self.home, 'out')
         self.old_cfg, bot.CONFIG = bot.CONFIG, os.path.join(self.home, 'config')
         self.old_made, worker.MADE = worker.MADE, os.path.join(self.home, 'made')
+        self.old_voice, voice.FOLDER = voice.FOLDER, os.path.join(self.home, 'voice')
         self.f.packs = worker.episodes()
         self.seq, self.ids = 0, list(self.f.packs)
 
     def tearDown(self):
-        worker.OUT, bot.CONFIG, worker.MADE, worker.episodes = self.old_out, self.old_cfg, self.old_made, self.real
+        worker.OUT, bot.CONFIG, worker.MADE, worker.episodes, voice.FOLDER = self.old_out, self.old_cfg, self.old_made, self.real, self.old_voice
         shutil.rmtree(self.home)
 
     def ev(self, type, **q):
@@ -129,6 +135,93 @@ class Talk(unittest.TestCase):
         self.press(f'ok:{first}:1')                  # the button of the old version
         self.assertEqual(self.f.job(first)['status'], 'review')
         self.assertIn('نسخة قديمة', self.line.sent[n][0])
+
+    def test_a_recording_finds_its_own_episode(self):
+        a, b = self.ids[:2]
+        self.ev('sent', id=a)
+        self.press(f'next:{a}')                      # he has both scripts now, and b is the newest
+        self.ev('video', file_id='a')                # but he read a
+        self.assertEqual(self.f.job(b)['status'], 'recorded')
+        self.built(status='other', id=a)
+        self.assertEqual((self.f.job(b)['status'], self.f.job(b)['videos']), ('sent', []))
+        self.assertEqual((self.f.job(a)['status'], self.f.job(a)['videos']), ('recorded', ['rec_1.mp4']))
+        self.assertTrue(os.path.exists(os.path.join(self.home, a, 'rec_1.mp4')))
+        self.assertIn(self.f.packs[a]['title'], self.line.sent[-1][0])
+        self.built()
+        self.assertEqual(self.line.videos[-1][0], f'{a}_v1.mp4')
+        self.assertEqual(self.f.waiting()['id'], b)  # and b still waits for him
+
+    def test_the_page_never_refuses_a_recording(self):
+        a, hosts = self.ids[0], page.HOSTS
+        self.ev('sent', id=a)
+        server = page.serve(self.f, 0)
+        here = f'127.0.0.1:{server.server_port}'
+        page.HOSTS = {here}
+
+        def post(i, origin='http://' + here):
+            r = urllib.request.Request(f'http://{here}/api/record?id={i}', data=b'v' * 30_000, headers={'Origin': origin, 'Content-Type': 'video/webm'})
+            try:
+                return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r).status
+            except urllib.error.HTTPError as e:
+                return e.code
+        try:
+            self.press(f'skip:{a}')                  # a match arrived while he was reading, so the play went back
+            self.assertEqual(post(a, 'http://example.com'), 403)
+            self.assertEqual(post(self.ids[1]), 409) # he never got this one
+            self.assertEqual(post(a), 200)
+            self.assertEqual((self.f.job(a)['status'], self.f.job(a)['videos']), ('recorded', ['rec_1.webm']))
+            get = lambda path: urllib.request.build_opener(urllib.request.ProxyHandler({})).open(f'http://{here}{path}').read()
+            self.assertEqual(json.loads(get(f'/status/{a}'))['pack']['id'], a)
+            os.makedirs(voice.folder(self.f.packs[a]))
+            with open(voice.file(self.f.packs[a], 3), 'w') as f:
+                f.write('sound')
+            self.assertEqual(get(f'/voice/{a}/3'), b'sound')
+            for path in (f'/voice/{a}/4', f'/voice/{a}/..%2f3', f'/voice/{a}', '/voice/x/3', '/voice/', '/status/x'):
+                with self.assertRaises(urllib.error.HTTPError):
+                    get(path)
+        finally:
+            server.shutdown()
+            server.server_close()
+            page.HOSTS = hosts
+
+    def test_the_voice_comes_with_the_script(self):
+        a, b = self.ids[:2]
+        tries, works, popen = [], [True], worker.subprocess.Popen
+
+        def reads(cmd, **q):                         # pretend that voice.py ran
+            i = os.path.basename(cmd[-1])[:-5]
+            tries.append(i)
+            if works[0]:
+                os.makedirs(voice.folder(self.f.packs[i]))
+                open(voice.file(self.f.packs[i]), 'w').close()
+            return type('P', (), dict(poll=lambda s: 0))()
+        worker.subprocess.Popen = reads
+        try:
+            self.ev('sent', id=a)
+            for _ in range(4):
+                self.f.read_aloud()
+            self.assertEqual(self.line.voices, [self.f.packs[a]['title']])             # once
+            self.assertEqual(tries, [a, b])          # and the next one is ready before he asks for it
+            self.press(f'next:{a}')
+            self.f.read_aloud()
+            self.assertEqual(self.line.voices[-1], self.f.packs[b]['title'])
+            works[0], n = False, len(tries)
+            self.press(f'next:{b}')
+            for _ in range(9):
+                self.f.read_aloud()
+            self.assertEqual(tries[n:], [self.ids[3]] * 3)                             # a voice that does not work is not tried for ever
+        finally:
+            worker.subprocess.Popen = popen
+
+    def test_how_the_voice_reads(self):
+        p = self.f.packs[self.ids[0]]
+        q = voice.plan(p)
+        goal = p['drop']['before']
+        self.assertEqual(len(q), len(p['lines']))
+        self.assertTrue(q[goal][0].endswith('!'))
+        self.assertLess(q[goal - 1][1], q[0][1])     # slower before the goal
+        for text, *_ in q:
+            self.assertNotRegex(text, r'\d')         # numbers are written the way they are said
 
     def test_missing_line(self):
         first = self.ids[0]
@@ -215,6 +308,9 @@ class Talk(unittest.TestCase):
             self.assertEqual((done, self.f.restart), ([], False))
             self.press('up:abc1234def56')
             self.assertEqual((done, self.f.restart), (['abc1234def56'], True))
+            self.press('up:' + update.git('rev-parse', 'HEAD').stdout.strip()[:12])      # pressed again after it was installed
+            self.assertEqual(len(done), 1)
+            self.assertIn('بالفعل', self.line.sent[-1][0])
         finally:
             update.news, update.install = old
 
