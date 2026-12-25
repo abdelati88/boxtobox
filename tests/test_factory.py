@@ -3,14 +3,22 @@
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
+import urllib.error
+import urllib.parse
+import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 import bot
+import page
+import update
 import worker
+import youtube_auth
+from common import Stop
 
 
 class FakeLine:
@@ -186,6 +194,152 @@ class Talk(unittest.TestCase):
         self.ev('sent', id=self.ids[0])
         again = worker.Factory(self.line, self.home)
         self.assertEqual(again.waiting()['id'], self.ids[0])
+
+    def test_update_needs_his_button(self):
+        old, done = (update.news, update.install), []
+        update.news, update.install = lambda: ('abc1234def56', 'حلقات ماتشات'), lambda v: done.append(v) or True
+        try:
+            self.assertTrue(self.f.offer_update())
+            text, buttons = self.line.sent[-1]
+            self.assertIn('حلقات ماتشات', text)
+            self.assertEqual(buttons, ['up:abc1234def56', 'up:later'])
+            self.assertFalse(self.f.offer_update())  # asked once is enough
+            self.press('up:later')
+            self.assertEqual((done, self.f.restart), ([], False))
+            self.press('up:abc1234def56')
+            self.assertEqual((done, self.f.restart), (['abc1234def56'], True))
+        finally:
+            update.news, update.install = old
+
+    def test_reminds_once_about_youtube(self):
+        os.makedirs(bot.CONFIG)
+        self.f.youtube_reminder(0)
+        self.assertEqual(self.line.sent, [])         # there is no key yet, so there is nothing he could do
+        open(os.path.join(bot.CONFIG, 'youtube_client.json'), 'w').close()
+        for _ in range(3):
+            self.f.youtube_reminder(-1)
+        self.assertEqual(len(self.line.sent), 1)
+
+
+class Update(unittest.TestCase):
+    """A real git repository with a newer version on the other side."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.there, self.here, self.root = os.path.join(self.dir, 'there'), os.path.join(self.dir, 'here'), update.ROOT
+        self.sh('git', 'init', '-q', '-b', 'main', self.there, cwd=self.dir)
+        self.commit({'tools/a.py': 'old', 'episodes/x.json': '1', 'tests/test_factory.py': '', 'NEWS.txt': 'الأول'})
+        self.sh('git', 'clone', '-q', self.there, self.here, cwd=self.dir)
+        update.ROOT = self.here
+
+    def tearDown(self):
+        update.ROOT = self.root
+        shutil.rmtree(self.dir)
+
+    def sh(self, *a, cwd):
+        subprocess.run(a, cwd=cwd, check=True, capture_output=True)
+
+    def commit(self, files):
+        for name, text in files.items():
+            os.makedirs(os.path.dirname(os.path.join(self.there, name)), exist_ok=True)
+            with open(os.path.join(self.there, name), 'w', encoding='utf-8') as f:
+                f.write(text)
+        self.sh('git', 'add', '-A', cwd=self.there)
+        self.sh('git', '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x', cwd=self.there)
+
+    def read(self, name):
+        with open(os.path.join(self.here, name), encoding='utf-8') as f:
+            return f.read()
+
+    def test_new_episodes_come_in_without_a_question(self):
+        self.commit({'episodes/x.json': '2', 'README.md': 'x'})
+        self.assertTrue(update.fetch())
+        self.assertIsNone(update.news())
+        update.episodes()
+        self.assertEqual((self.read('episodes/x.json'), self.read('tools/a.py')), ('2', 'old'))
+        self.commit({'tools/a.py': 'new', 'NEWS.txt': 'الجديد\n\nقديم'})        # and code may still follow later
+        update.fetch()
+        version, text = update.news()
+        self.assertEqual(text, 'الجديد')
+        self.assertTrue(update.install(version))
+        self.assertEqual(self.read('tools/a.py'), 'new')
+        self.assertIsNone(update.news())
+
+    def test_a_bad_version_is_taken_back(self):
+        self.commit({'tools/a.py': 'new', 'tests/test_factory.py': 'raise SystemExit(1)'})
+        update.fetch()
+        self.assertFalse(update.install(update.news()[0]))
+        self.assertEqual(self.read('tools/a.py'), 'old')
+
+    def test_never_writes_over_his_own_changes(self):
+        self.commit({'tools/a.py': 'new'})
+        update.fetch()
+        with open(os.path.join(self.here, 'tools', 'a.py'), 'w') as f:
+            f.write('mine')
+        with self.assertRaises(Stop):
+            update.install(update.news()[0])
+        self.assertEqual(self.read('tools/a.py'), 'mine')
+        with self.assertRaises(Stop):
+            update.install('0' * 12)
+
+
+class YouTube(unittest.TestCase):
+    """The link page, with a pretend Google."""
+
+    def setUp(self):
+        self.dir = tempfile.mkdtemp()
+        self.keep = {k: getattr(youtube_auth, k) for k in ('CFG', 'CLIENT', 'TOKEN', '_exchange', 'channel_name')} | {'hosts': page.HOSTS}
+        youtube_auth.CFG, youtube_auth.CLIENT, youtube_auth.TOKEN = self.dir, os.path.join(self.dir, 'youtube_client.json'), os.path.join(self.dir, 'youtube_token.json')
+        self.name, self.line = 'Box to Box', FakeLine()
+        youtube_auth._exchange = lambda c, **q: dict(access_token='t', refresh_token='r', scope=youtube_auth.SCOPES)
+        youtube_auth.channel_name = lambda token: self.name
+        self.server = page.serve(type('F', (), dict(line=self.line)), 0)
+        self.port = self.server.server_port
+        page.HOSTS = {f'127.0.0.1:{self.port}'}
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        page.HOSTS = self.keep.pop('hosts')
+        for k, v in self.keep.items():
+            setattr(youtube_auth, k, v)
+        shutil.rmtree(self.dir)
+
+    def get(self, path):
+        class Stay(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *a):
+                return None
+        try:
+            r = urllib.request.build_opener(urllib.request.ProxyHandler({}), Stay).open(f'http://127.0.0.1:{self.port}{path}')
+            return r.read().decode(), None
+        except urllib.error.HTTPError as e:
+            return '', e.headers.get('Location')
+
+    def test_link(self):
+        self.assertIn('مش موجود', self.get('/youtube')[0])
+        down = os.path.join(self.dir, 'down')
+        os.makedirs(down)
+        for name, project in (('client_secret_1.json', 'another-app'), ('client_secret_2.json', 'box-to-box-5')):
+            with open(os.path.join(down, name), 'w') as f:
+                json.dump(dict(installed=dict(client_id=name, project_id=project)), f)
+        youtube_auth.pick(down)
+        self.assertEqual(os.listdir(down), ['client_secret_1.json'])
+        self.assertEqual(youtube_auth.client()['client_id'], 'client_secret_2.json')
+        self.assertEqual(os.stat(youtube_auth.CLIENT).st_mode & 0o777, 0o600)
+
+        ask = lambda: urllib.parse.parse_qs(urllib.parse.urlparse(self.get('/youtube')[1]).query)
+        q = ask()
+        self.assertEqual(q['redirect_uri'], ['http://127.0.0.1:8799/youtube/back'])
+        self.assertIn('قديمة', self.get('/youtube/back?state=wrong&code=c')[0])
+        self.assertIn('قديمة', self.get('/youtube/back?code=c&state=' + q['state'][0])[0])      # one try per sign-in
+        self.name = 'Another channel'
+        self.assertIn('Another channel', self.get('/youtube/back?code=c&state=' + ask()['state'][0])[0])
+        self.assertFalse(os.path.exists(youtube_auth.TOKEN))
+        self.name = 'Box to Box'
+        self.assertIn('اتربطت', self.get('/youtube/back?code=c&state=' + ask()['state'][0])[0])
+        self.assertEqual(os.stat(youtube_auth.TOKEN).st_mode & 0o777, 0o600)
+        self.assertIn('زرار النشر', self.line.sent[-1][0])
+        self.assertIn('مربوطة بالفعل', self.get('/youtube')[0])
 
 
 if __name__ == '__main__':
