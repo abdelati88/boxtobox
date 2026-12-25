@@ -34,6 +34,10 @@ def news():
     return git('rev-parse', 'origin/main').stdout.strip()[:12], text or 'تحسينات في المصنع.'
 
 
+def version():
+    return git('rev-parse', 'HEAD').stdout.strip()[:12]
+
+
 def has(version):
     """Is this version here already?"""
     return bool(re.fullmatch(r'[0-9a-f]{7,40}', version)) and git('merge-base', '--is-ancestor', version, 'HEAD').returncode == 0
