@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
 """Checks the whole conversation without Telegram, n8n or a camera: python3 tests/test_factory.py"""
+import contextlib
+import datetime
+import io
 import json
 import os
 import shutil
@@ -12,7 +15,7 @@ import urllib.parse
 import urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-sys.path.insert(0, os.path.join(ROOT, 'tools'))
+sys.path[:0] = [os.path.join(ROOT, 'tests'), os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
 import bot
 import page
 import update
@@ -48,10 +51,12 @@ class Talk(unittest.TestCase):
         self.f = worker.Factory(self.line, self.home)
         self.old_out, worker.OUT = worker.OUT, os.path.join(self.home, 'out')
         self.old_cfg, bot.CONFIG = bot.CONFIG, os.path.join(self.home, 'config')
+        self.old_made, worker.MADE = worker.MADE, os.path.join(self.home, 'made')
+        self.f.packs = worker.episodes()
         self.seq, self.ids = 0, list(self.f.packs)
 
     def tearDown(self):
-        worker.OUT, bot.CONFIG = self.old_out, self.old_cfg
+        worker.OUT, bot.CONFIG, worker.MADE = self.old_out, self.old_cfg, self.old_made
         shutil.rmtree(self.home)
 
     def ev(self, type, **q):
@@ -211,6 +216,60 @@ class Talk(unittest.TestCase):
         finally:
             update.news, update.install = old
 
+    # ---- episodes that the Mac writes by itself
+    def wrote(self, asked=False, **result):
+        """Pretend that supply.py ran and left this result."""
+        os.makedirs(worker.MADE, exist_ok=True)
+        with open(os.path.join(worker.MADE, 'last.json'), 'w') as f:
+            json.dump(result, f)
+        self.f.maker, self.f.asked = type('P', (), dict(poll=lambda s: 0))(), asked
+        self.f.look_for_new()
+
+    def match_file(self, i='match-1226-newcastle-mancity-haaland30', day=None):
+        with open(os.path.join(ROOT, 'episodes', self.ids[0] + '.json'), encoding='utf-8') as f:
+            p = json.load(f)
+        p.update(id=i, kind='match', title='A match', day=day or datetime.date.today().isoformat(), look='https://www.youtube.com/results?search_query=x', pages=[dict(site='BBC', url='https://bbc.co.uk')])
+        os.makedirs(worker.MADE, exist_ok=True)
+        with open(os.path.join(worker.MADE, i + '.json'), 'w', encoding='utf-8') as f:
+            json.dump(p, f)
+        return i
+
+    def test_a_match_comes_first_and_the_play_waits(self):
+        self.ev('sent', id=self.ids[0])
+        i = self.match_file()
+        self.wrote(kind='match', id=i)
+        self.assertEqual(self.f.job(self.ids[0])['status'], 'later')
+        if self.f.job(i):                            # after nine o'clock it is sent at once
+            self.assertEqual(self.f.waiting()['id'], i)
+            self.assertIn('شوف الجول', self.line.sent[-1][0])
+            self.assertLess(len(self.line.sent[-1][0]), 4096)
+        else:
+            self.assertEqual(self.f.morning()['id'], i)
+
+    def test_an_old_match_goes_last(self):
+        i = self.match_file(day=(datetime.date.today() - datetime.timedelta(days=30)).isoformat())
+        self.assertEqual(list(worker.episodes())[-1], i)
+        self.assertEqual(worker.path_of(i), os.path.join(worker.MADE, i + '.json'))
+
+    def test_he_asks_for_a_match(self):
+        asked = []
+        self.f.make = lambda *what, asked=False, log=asked: log.append(what) or True
+        self.ev('text', text='ماتش أرسنال')
+        self.ev('text', text='ماتش')
+        self.ev('text', text='ماتش الأهلي')
+        self.assertEqual(asked, [('match', 'Arsenal F.C.'), ('match',)])
+        self.assertIn('معرفتش الفريق', self.line.sent[-1][0])
+        self.wrote(asked=True, error='bad', why='x')
+        self.assertIn('مش متأكد منها', self.line.sent[-1][0])
+        n = len(self.line.sent)
+        self.wrote(error='no_ai', why='x')           # nobody asked, so nobody is bothered
+        self.assertEqual(len(self.line.sent), n)
+
+    def test_health_shows_no_secrets(self):
+        text = json.dumps(self.f.health(), ensure_ascii=False)
+        self.assertNotIn('webhook', text)
+        self.assertIn('version', text)
+
     def test_reminds_once_about_youtube(self):
         os.makedirs(bot.CONFIG)
         self.f.youtube_reminder(0)
@@ -322,7 +381,8 @@ class YouTube(unittest.TestCase):
         for name, project in (('client_secret_1.json', 'another-app'), ('client_secret_2.json', 'box-to-box-5')):
             with open(os.path.join(down, name), 'w') as f:
                 json.dump(dict(installed=dict(client_id=name, project_id=project)), f)
-        youtube_auth.pick(down)
+        with contextlib.redirect_stdout(io.StringIO()):
+            youtube_auth.pick(down)
         self.assertEqual(os.listdir(down), ['client_secret_1.json'])
         self.assertEqual(youtube_auth.client()['client_id'], 'client_secret_2.json')
         self.assertEqual(os.stat(youtube_auth.CLIENT).st_mode & 0o777, 0o600)
@@ -341,6 +401,8 @@ class YouTube(unittest.TestCase):
         self.assertIn('زرار النشر', self.line.sent[-1][0])
         self.assertIn('مربوطة بالفعل', self.get('/youtube')[0])
 
+
+from test_auto import *  # noqa: the update button runs only this file, so it brings the other checks along
 
 if __name__ == '__main__':
     unittest.main()
