@@ -13,13 +13,15 @@ from common import ROOT, load, run, save
 
 
 def preview(episode, out, at=None, columns=8, width=300):
-    pack = load(episode)
+    pack = episode if isinstance(episode, dict) else load(episode)
+    if pack.get('wide'):
+        columns, width = 4, 480
     tl = speak.pretend(pack)
     props, info = direct.props(pack, tl)
     job = os.path.join(ROOT, 'jobs', 'preview-' + pack['id'])
     save(os.path.join(job, 'props.json'), props, compact=True)
     if not at:                                       # two looks at every line, plus the key moment
-        at = [t for i in range(len(pack['lines'])) for ws in [[w for w in tl['words'] if w['scene'] == i]] for t in (ws[0]['start'] + .35, ws[-1]['end'] - .05)] + [tl['drop'] + .1, tl['dur'] - .2]
+        at = [t for i in range(len(pack['lines'])) for ws in [[w for w in tl['words'] if w['scene'] == i]] for t in (ws[0]['start'] + .35, ws[-1]['end'] - .05)] + ([tl['drop'] + .1] if tl['drop'] else []) + [tl['dur'] - .2]
     frames = sorted({int(t * 30) for t in at})
     run('node', os.path.join(ROOT, 'tools', 'render.mjs'), job, ','.join(map(str, frames)), str(width))
     files = [os.path.join(job, 'stills', f'{f:04d}.jpeg') for f in frames]
@@ -27,7 +29,7 @@ def preview(episode, out, at=None, columns=8, width=300):
     with open(os.path.join(job, 'list.txt'), 'w') as f:
         f.writelines(f"file '{x}'\nduration 1\n" for x in files + files[-1:])      # ffmpeg drops the last one
     run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', os.path.join(job, 'list.txt'), '-vf', f'fps=1,tile={columns}x{rows}:padding=4', '-frames:v', '1', out)
-    print(pack['id'], f"{tl['dur']:.1f} s, key moment {tl['drop']:.1f} s,", len(tl['words']), 'words, fastest', info['fastest'], '| out of picture:', info['out_of_picture'])
+    print(pack['id'], f"{tl['dur']:.1f} s, key moment {tl['drop'] or 0:.1f} s,", len(tl['words']), 'words, fastest', info['fastest'], '| out of picture:', info['out_of_picture'])
 
 
 if __name__ == '__main__':

@@ -5,11 +5,13 @@ import subprocess
 import time
 import urllib.error
 import urllib.request
+import zoneinfo
 
 from common import Stop, load
 
 CONFIG = os.path.expanduser(os.environ.get('B2B_CONFIG', '~/.config/box-to-box'))
 PAGE = 'http://localhost:8799'
+CAIRO = zoneinfo.ZoneInfo('Africa/Cairo')
 
 
 def config():
@@ -101,6 +103,8 @@ def card(pack, again=False):
     if pack.get('look'):                             # written from match reports: he sees the goal once before he says it
         sites = '، '.join(dict.fromkeys(p['site'] for p in pack.get('pages', [])))
         look = f'👀 الأول شوف الجول نص دقيقة واتأكد إن الكلام مظبوط:\n{pack["look"]}\n(كتبتها من {sites}. أماكن اللاعيبة تقريبية)\n\n'
+    if (pack.get('idea') or {}).get('items'):
+        look = f'💡 الفكرة دي بيتكلم عنها: {"، ".join(list(dict.fromkeys(x["name"] for x in pack["idea"]["items"]))[:4])}\n\n{look}'
     text = (f'{head}: {pack["title"]}\n{pack["why"]}\n\n{look}📖 اقرا السطور دي بصوتك:\n\n{script(pack)}\n\n'
             f'🎙 التسجيل من الماك: {PAGE}\n(الكلام بيظهر تحت الكاميرا سطر سطر)\nأو صوّر بالموبايل وابعت الفيديو هنا.')
     return dict(id=pack['id'], text=text, buttons=[[dict(text='🔁 حلقة تانية', data=f'next:{pack["id"]}'), dict(text='⏭ مش النهارده', data=f'skip:{pack["id"]}')]])
@@ -122,11 +126,33 @@ def review(pack, r):
     return text
 
 
-def package(pack):
-    """Title and description for YouTube."""
+def package(pack, chapters=None):
+    """Title and description for YouTube. `chapters` are there for the long video: YouTube makes a list out of them."""
     tags = ' '.join(pack['hashtags'])
-    return dict(title=pack['title'], description=f'{pack["description"]}\n\n{tags}', hashtags=pack['hashtags'], language='en')
+    text = pack['description'] if not chapters else '\n\n'.join([pack['theme'], '\n'.join(chapters), pack['description'].removeprefix(pack['theme']).strip()])
+    return dict(title=pack['title'], description=f'{text}\n\n{tags}', hashtags=pack['hashtags'], language='en', short=not chapters)
 
 
-HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت. لو فيه ماتش كبير خلص، حلقته بتيجي لوحدها.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n'
-        '• اكتب "ماتش أرسنال" أو أي فريق كبير، وأنا أكتب حلقة عن آخر ماتش ليه.\n• اكتب "حالة" عشان تعرف وصلت لفين.')
+def week_card(pack, parts=None):
+    """The long video: what it is about and how he records it. `parts` are his jobs, once he has begun."""
+    sign = dict(open='○', recorded='⏳', again='❗️', done='✅')
+    rows = '\n'.join(f'{sign[p["status"]] + " " if parts else ""}{k}. {n}' for k, (n, p) in enumerate(zip(pack['names'], parts or pack['names']), 1))
+    left = sum(p['status'] in ('open', 'again') for p in parts) if parts else 0
+    how = (f'فاضل {left} من {len(parts)}.' if left else 'كل الأجزاء اتسجلت.') if parts else f'حوالي 7 دقايق، وهتسجّله على {len(pack["parts"])} أجزاء صغيرين، كل جزء حوالي دقيقة. سجّل جزء أو اتنين في اليوم، مش لازم مرة واحدة.'
+    look = '' if parts else '\n\n👀 شوف الأجوال الأول:\n' + '\n'.join(f'{x["name"]}: {x["url"]}' for x in pack['looks'])
+    return (f'🎬 الفيديو الطويل بتاع الأسبوع: {pack["title"]}\n{pack["why"]}\n\n{how}\n\n{rows}{look}\n\n🎙 التسجيل من الماك: {PAGE}\nدوس "الفيديو الطويل" فوق. كل جزء بيتركّب لوحده، ولما يخلصوا بجمّعهم وأبعتلك الفيديو توافق عليه.')
+
+
+def week_review(pack, r, weak=()):
+    """The caption under the finished long video. Telegram has room for 1024 letters there."""
+    text = f'🎬 {pack["title"]}\n{int(r["seconds"]) // 60}:{int(r["seconds"]) % 60:02d} دقيقة، والفحص عدّى. دي نسخة صغيرة للمشاهدة، واللي هيترفع على يوتيوب بالجودة الكاملة.'
+    rows = '\n\n' + '\n'.join(r['chapters'])
+    text += rows if len(text + rows) < 1000 else ''
+    for k, x in enumerate(weak):
+        x = ('\n\nبص على دول، ولو مش عاجبينك دوس "أعيد سطر":' if not k else '') + '\n' + x
+        text += x if len(text + x) < 1000 else ''
+    return text
+
+
+HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت. لو فيه ماتش كبير خلص، حلقته بتيجي لوحدها.\n• كل يوم اتنين: فيديو طويل، 7 دقايق، بتسجّله على أجزاء صغيرة. "طويل" بيوريك وصلت فيه لفين.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n'
+        '• اكتب "ماتش أرسنال" أو أي فريق كبير، وأنا أكتب حلقة عن آخر ماتش ليه.\n• اكتب "أفكار" وشوف المحللين بيتكلموا عن إيه، و"فكرة 2" أكتبها حلقة بطريقتنا.\n• اكتب "مصادر" وشوف بتابع مين، وضيف أو شيل.\n• اكتب "حالة" عشان تعرف وصلت لفين.')

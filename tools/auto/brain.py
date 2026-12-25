@@ -15,7 +15,7 @@ import tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, '..'))
-from common import ROOT, load
+from common import ROOT, load, save  # noqa: F401
 
 CONFIG = os.path.join(os.path.expanduser(os.environ.get('B2B_CONFIG', '~/.config/box-to-box')), 'brain.json')      # optional: {"web": ["claude"], "write": [...], "models": {"codex": "..."}}
 ORDER = {'web': ['codex', 'claude', 'agy'], 'write': ['claude', 'codex', 'agy']}
@@ -144,6 +144,7 @@ def once(tool, model, prompt, schema, web):
         cmd, feed = command(tool, model, web, schema, folder), prompt
         if tool == 'agy':                            # it takes the prompt as an argument and hangs on an open stdin
             cmd, feed = [*cmd, prompt], None
+        p = None
         try:
             p = subprocess.Popen(cmd, cwd=folder, env=env(tool), text=True, start_new_session=True, stdin=subprocess.PIPE if feed else subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
             out, err = p.communicate(feed, timeout=TIMEOUT)
@@ -152,6 +153,9 @@ def once(tool, model, prompt, schema, web):
             return None, 'too slow'
         except OSError as e:
             return None, str(e)
+        finally:                                     # we were asked to stop: the tool stops too
+            if p and p.poll() is None:
+                stop(p)
         try:
             if p.returncode:
                 raise ValueError(f'exit {p.returncode}')

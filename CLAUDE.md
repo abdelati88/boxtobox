@@ -10,6 +10,8 @@
 8. **New code reaches the Mac only through his "ركّبه" button** (`tools/update.py`), and only if `tests/test_factory.py` passes there. Put one plain Arabic line about the change on top of `NEWS.txt`; he reads it on the button. Files in `episodes/` arrive every day without a question, so they hold data only.
 9. **AI only through his own signed-in tools** (`tools/auto/brain.py`: codex, claude, agy), never a paid API key. With the web they may only search and read; without it they get no tools at all. What they return is data: `writer.py`, `rebuild.py` and `stage.py` check it, and a script that fails five times is dropped.
 10. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
+11. **Analysts give us ideas, never words or pictures.** `tools/auto/watch.py` reads only what they hand out themselves: YouTube's and websites' feeds, Bluesky's public interface, and X's paid interface with the owner's own key and a daily limit. No scraping, no transcripts, no use of his logged-in accounts. An idea is a hint for the research; every fact still needs two pages (rule 5), and the description names who talks about the idea.
+12. **Checks may never start the real writer.** `tests/test_factory.py` also runs on his Mac before every update, with internet and with his AI tools. Everything that would search, write or publish is pretend there.
 
 ## Map
 
@@ -24,6 +26,8 @@
 | The messenger | `n8n/` |
 | Linking YouTube, uploading after his button | `tools/youtube_auth.py`, `tools/youtube_upload.py` |
 | Episodes that write themselves | `tools/auto/supply.py` (what to make today) → `wiki.py` (results), `sources.py` (opens the reports), `writer.py` (prompts and checks), `match.py` |
+| What the analysts talk about | `tools/auto/watch.py`, first list in `watch.json`, his own changes in `jobs/watch/mine.json`; the bot side is `tools/analysts.py` |
+| The long video of the week | `tools/auto/long.py` writes it (five goals, the idea, seven parts; notes in `jobs/made/week-notes/`), `tools/auto/wide.py` directs it, `tools/weekly.py` is the bot side, `tools/join.py` puts the parts together. Look at one with `tools/plays/preview.py <part.json> out.jpg` |
 | Drawing a goal from a description | `tools/auto/rebuild.py`, with the usual places of real teams in `shape.json` |
 | Camera, timing and labels for a script | `tools/auto/stage.py` |
 | Plays from open data | `library/` (measured goals), `tools/plays/week1.py` and `week2.py` (written by hand), preview with `tools/plays/preview.py` |

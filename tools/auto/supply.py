@@ -3,6 +3,9 @@
 
   supply.py auto --left N      an episode about yesterday's big match, if there was one; otherwise a new play when fewer than KEEP are left
   supply.py match [club]       the newest match (of that club), because he asked for it in the bot
+  supply.py idea <id>          an episode about one idea of the analysts (tools/auto/watch.py), because he chose it in the bot
+  supply.py ideas              only look what the analysts talk about now
+  supply.py week               the long video of this week (tools/auto/long.py), in about seven parts
   supply.py play               one more play
   --used id,id                 match episodes that he has seen already
 
@@ -12,14 +15,17 @@ import argparse
 import datetime
 import os
 import re
+import signal
 import sys
 import traceback
 import zoneinfo
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
+import long
 import match
 import plays
+import watch
 import wiki
 import writer
 from brain import NoBrain
@@ -58,25 +64,36 @@ def keep(pack):
 
 def told(m):
     """The episode that this match has already, from here or from GitHub."""
-    for folder in (os.path.join(ROOT, 'episodes'), MADE):
-        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
-            if f.startswith(match.prefix(m)) and f.endswith('.json'):
-                return f[:-5]
+    return next((i for i in all_told() if i.startswith(match.prefix(m))), None)
 
 
-def make_match(club=None, asked=False, used=()):
+def age(m, today):
+    return (today - datetime.date.fromisoformat(m['day'])).days
+
+
+def worth_telling(m, today, ideas):
+    """A big match of yesterday, or one of the last days that the analysts still talk about."""
+    return wiki.interest(m) + watch.heat(m, ideas) - 1.2 * max(0, age(m, today) - 1)
+
+
+def make_match(club=None, asked=False, used=(), idea=None):
     today = datetime.datetime.now(CAIRO).date()
     done = journal()['matches']
     if not asked and any(x.get('made') == today.isoformat() for x in done.values()):
         raise Nothing('today already has a match episode')
-    found = [m for m in wiki.recent(today, 9 if asked else 1, [club] if club else None) if wiki.tellable(m)]
-    if asked:                                        # the newest one first, then the most interesting
-        found = sorted(found, key=lambda m: (m['day'], wiki.interest(m)), reverse=True)
+    games = [m for m in wiki.recent(today, 9 if asked else 6, [club] if club else None) if wiki.tellable(m)]
+    ideas, without = watch.ideas() if asked else watch.calmly(games), ()
+    if idea:                                         # he chose it from the list in the bot
+        found = [m for m in games if watch.game(m) == idea['match']]
+        without = [i for i in all_told() if found and i.startswith(match.prefix(found[0]))]
+    elif asked:                                      # the newest one first, then the most interesting
+        found = sorted(games, key=lambda m: (m['day'], wiki.interest(m)), reverse=True)
         found = [m for m in found if told(m) not in used]
         if found and told(found[0]):                 # written already, and he has not seen it
             return told(found[0])
     else:
-        found = [m for m in found if wiki.interest(m) >= ENOUGH and not told(m) and done.get(key(m), {}).get('tries', 0) < TRIES]
+        found = [m for m in games if worth_telling(m, today, ideas) >= ENOUGH and not told(m) and done.get(key(m), {}).get('tries', 0) < TRIES]
+        found.sort(key=lambda m: worth_telling(m, today, ideas), reverse=True)
     if not found:
         raise Nothing('no finished match to tell')
     m = found[0]
@@ -86,7 +103,7 @@ def make_match(club=None, asked=False, used=()):
         journal(lambda j: j['matches'].setdefault(key(m), dict(tries=0)).update(q))
     note(tries=done.get(key(m), {}).get('tries', 0) + 1)
     try:
-        i = keep(match.episode(m))
+        i = keep(match.episode(m, [idea] if idea else watch.about(m, ideas)[:5], without))
     except Bad as e:
         note(why=str(e)[:500])
         raise Bad(f'{m["home"]} {m["score"]} {m["away"]}: {e}')
@@ -95,6 +112,31 @@ def make_match(club=None, asked=False, used=()):
         raise
     note(id=i, made=today.isoformat())
     return i
+
+
+def all_told():
+    """Every match episode that exists, from here or from GitHub."""
+    return [f[:-5] for folder in (os.path.join(ROOT, 'episodes'), MADE) if os.path.isdir(folder) for f in sorted(os.listdir(folder)) if f.startswith('match-') and f.endswith('.json')]
+
+
+def make_week():
+    """The long video. What is written stays written: the next try goes on where this one stopped."""
+    today = datetime.datetime.now(CAIRO).date()
+    if os.path.exists(os.path.join(MADE, long.week_id(today) + '.json')):
+        return long.week_id(today)
+    games = [m for m in wiki.recent(today, 8) if wiki.tellable(m)]
+    told_ = [p['researched'] for p in (load(os.path.join(MADE, i + '.json')) for i in all_told() if os.path.exists(os.path.join(MADE, i + '.json'))) if p.get('researched') and age(p, today) <= 8]
+    video, *parts = long.write(today, games, watch.calmly(games), told_, MADE)
+    for p in [*parts, video]:                        # the video last: without its parts nobody may see it
+        keep(p)
+    return video['id']
+
+
+def list_ideas():
+    """A fresh look at what the analysts talk about."""
+    games = [m for m in wiki.recent(datetime.datetime.now(CAIRO).date(), 9) if wiki.tellable(m)]
+    if not watch.think(games, force=True):
+        raise Nothing('the analysts talk about no goal that we can tell')
 
 
 def used_goals():
@@ -132,14 +174,24 @@ def make_play():
 
 def run(args):
     p = argparse.ArgumentParser()
-    p.add_argument('what', nargs='?', default='auto', choices=['auto', 'match', 'play'])
-    p.add_argument('club', nargs='?')
+    p.add_argument('what', nargs='?', default='auto', choices=['auto', 'match', 'idea', 'ideas', 'week', 'play'])
+    p.add_argument('which', nargs='?')
     p.add_argument('--left', type=int, default=0)
     p.add_argument('--used', default='')
     a = p.parse_args(args)
     what, left = a.what, a.left
     if what == 'match':
-        return dict(kind='match', id=make_match(a.club, asked=True, used=set(a.used.split(','))))
+        return dict(kind='match', id=make_match(a.which, asked=True, used=set(a.used.split(','))))
+    if what == 'idea':
+        q = next((x for x in watch.ideas() if x['id'] == a.which and x['match']), None)
+        if not q:
+            raise Nothing('this idea is not in the list any more')
+        return dict(kind='match', id=make_match(asked=True, idea=q))
+    if what == 'ideas':
+        list_ideas()
+        return dict(kind='ideas')
+    if what == 'week':
+        return dict(kind='week', id=make_week())
     if what == 'play':
         return dict(kind='play', id=make_play())
     try:
@@ -153,6 +205,7 @@ def run(args):
 
 def main():
     os.makedirs(MADE, exist_ok=True)
+    signal.signal(signal.SIGTERM, lambda *a: sys.exit('stopped'))      # the worker needs the AI for something else; what is finished is saved
     try:
         r = run(sys.argv[1:])
     except Nothing as e:
@@ -166,6 +219,8 @@ def main():
     except Exception as e:
         traceback.print_exc()
         r = dict(error='crash', why=f'{type(e).__name__}: {e}'[:300])
+    if 'week' in sys.argv[1:2]:
+        r['kind'] = 'week'
     r['at'] = datetime.datetime.now(CAIRO).isoformat(timespec='minutes')
     save(os.path.join(MADE, 'last.json'), r)
     print(r, flush=True)

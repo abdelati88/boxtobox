@@ -4,6 +4,7 @@
 Usage: python3 tools/youtube_upload.py <job> <rev> [private|unlisted|public]   (default: private)
 Reads  out/<job>_v<rev>.mp4 + out/<job>_v<rev>.upload.json
 Writes out/<job>_v<rev>.youtube.json (receipt). If a receipt exists, it refuses to upload again.
+When out/<job>_v<rev>.jpg exists it becomes the preview picture; YouTube allows that only to channels with a confirmed phone number.
 """
 import http.client, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
@@ -21,7 +22,7 @@ def clean(s, n):
 def build_body(pkg, privacy):
     lang = 'en' if pkg.get('language') == 'en' else 'ar'
     desc = clean(pkg.get('description', ''), 4900)
-    if '#shorts' not in desc.lower():
+    if pkg.get('short', True) and '#shorts' not in desc.lower():      # the long video of the week is no Short
         desc = (desc + '\n#Shorts').strip()
     tags = [t.lstrip('#') for t in pkg.get('hashtags', []) if t.lstrip('#')][:10]
     return {'snippet': {'title': clean(pkg['title'], 100), 'description': desc, 'tags': tags, 'categoryId': CATEGORY,
@@ -94,6 +95,20 @@ def send_file(location, video, size, offset):
                 return offset
 
 
+def thumbnail(video_id, picture):
+    """None when YouTube took the picture, otherwise why not. The video is there in any case."""
+    with open(picture, 'rb') as f:
+        data = f.read()
+    try:
+        req = urllib.request.Request('https://www.googleapis.com/upload/youtube/v3/thumbnails/set?uploadType=media&videoId=' + urllib.parse.quote(video_id), data=data,
+                                     headers={'Authorization': 'Bearer ' + access_token(), 'Content-Type': 'image/jpeg'})
+        urllib.request.urlopen(req, timeout=120).close()
+    except urllib.error.HTTPError as e:
+        return f'HTTP {e.code}: ' + e.read().decode(errors='replace')[:200]
+    except (OSError, SystemExit) as e:
+        return str(e)[:200]
+
+
 def upload(job, rev, privacy='private'):
     if not re.fullmatch(r'[a-z0-9-]{1,60}', job) or not str(rev).isdigit():
         raise SystemExit('bad job/rev')
@@ -142,6 +157,8 @@ def upload(job, rev, privacy='private'):
         res = send_file(location, video, size, 0)
     out = {'job': job, 'revision': int(rev), 'state': 'uploaded', 'videoId': res['id'], 'privacy': privacy,
            'url': 'https://youtu.be/' + res['id'], 'title': res['snippet']['title']}
+    if os.path.exists(base + '.jpg'):
+        out['thumbnail'] = thumbnail(res['id'], base + '.jpg') or 'ok'
     with open(receipt, 'w') as f:
         json.dump(out, f, ensure_ascii=False, indent=2)
     print(json.dumps(out, ensure_ascii=False))

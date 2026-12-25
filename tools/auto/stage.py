@@ -37,13 +37,19 @@ def words(line):
 
 
 class Stage:
+    # the picture: where feet may be, where the middle of the action is, where a text may be, and what it must not cover
+    view, safe, aim, pill, busy = direct.TALL, SAFE, (540, 1095), (34, 1046, 660, 1340), [(0, 0, 1080, 675)]
+
     def __init__(self, story, scene, moments, acts):
         self.st, self.scene, self.m, self.acts = story, scene, dict(moments), acts
         self.by = {p['id']: p for p in scene['players']}
         self.last = scene['t0'] + (len(scene['ball']) - 1) / scene['fps']
         self.lines, self.g = story['lines'], story['goal_after']
         self.n = len(self.lines)
-        self.show, self.shots = [], []
+        self.show, self.shots, self.fresh = [], [], set()              # fresh = lines that start with a cut
+
+    def use(self, k):
+        """The move that line k shows. A Short has only one; tools/auto/wide.py has several."""
 
     # ---- reading the story
     def at(self, x):
@@ -118,6 +124,7 @@ class Stage:
     def plan(self):
         """The shots: which moment of the move is seen at which word."""
         shot, goal, z = self.at('shot'), self.at('goal'), self.n
+        self.fresh = ({1} if self.hook else set()) | {self.n - 1}
         flight = min(max(goal - shot, .25), .8)
         main = []
         if self.hook:
@@ -140,10 +147,21 @@ class Stage:
     def mark(self, line, begin, end, **q):
         self.show.append(dict({'from': begin, 'to': end, 'line': line, 'line_set': {line}}, **q))
 
+    @property
+    def eve(self):
+        """The last line before the goal."""
+        return self.g - 1 if self.g is not None else None
+
+    def span(self, k):
+        """From when to when the marks of a line are seen."""
+        last = k == self.n - 1
+        return ('start' if k == 0 else f'{k + 1}:start{"-0.12" if last or (k == 1 and self.hook) else "-0.05"}',
+                'end+1' if last else 'next' if k == 0 and self.hook else 'drop-0.05' if k == self.g - 1 else f'{k + 2}:start{"-0.17" if k == self.n - 2 else "+0.15"}')
+
     def mark_line(self, k):
+        self.use(k)
         x, last = self.lines[k], k == self.n - 1
-        start = 'start' if k == 0 else f'{k + 1}:start{"-0.12" if last or (k == 1 and self.hook) else "-0.05"}'
-        end = 'end+1' if last else 'next' if k == 0 and self.hook else 'drop-0.05' if k == self.g - 1 else f'{k + 2}:start{"-0.17" if k == self.n - 2 else "+0.15"}'
+        start, end = self.span(k)
         marked = []
         for q in x.get('marks', []):
             do = q['do']
@@ -163,7 +181,7 @@ class Stage:
                     marked.append(w)
                 self.mark(k, begin, end, k=do, who=w, m0=self.at(q['from']), m1=self.at(q['to']), **({'tone': tone} if tone and do == 'run' else {}))
             elif do == 'ball':
-                self.mark(k, begin, end if k != self.g - 1 else 'drop+0.8', k='ball', m0=self.at(q['from']), m1=self.at(q['to']))
+                self.mark(k, begin, end if k != self.eve else 'drop+0.8', k='ball', m0=self.at(q['from']), m1=self.at(q['to']))
             elif do == 'gap':
                 a, b = self.who(q['a'], f'line {k + 1}'), self.who(q['b'], f'line {k + 1}')
                 marked += [a, b]
@@ -186,7 +204,7 @@ class Stage:
                     self.mark(k, begin, end, k='pill', who=self.passer(m0) if w == 'ball' else w, text=q['text'], tone=tone or ('paper' if w == 'ball' else 'peach'), size=52)
         few = list(dict.fromkeys(marked))
         if 1 <= len(few) <= 4 and not last:
-            self.mark(k, start, end if k != self.g - 1 else 'drop-0.4', k='focus', ids=few, dim=.45)
+            self.mark(k, start, end if k != self.eve else 'drop-0.4', k='focus', ids=few, dim=.45)
 
     def passer(self, m):
         b = direct.at(self.scene['ball'], self.scene, m)[:2]
@@ -200,7 +218,7 @@ class Stage:
         """The same mark in two lines after each other is one mark that stays, so it does not blink."""
         out, loose = [], ('from', 'to', 'line', 'line_set', 'm1')
         for s in self.show:
-            same = next((o for o in reversed(out) if o['line'] == s['line'] - 1 and s['k'] not in ('focus', 'arrow') and s['line'] not in ({1} if self.hook else set()) | {self.n - 1}
+            same = next((o for o in reversed(out) if o['line'] == s['line'] - 1 and s['k'] not in ('focus', 'arrow') and s['line'] not in self.fresh
                          and {k: v for k, v in o.items() if k not in loose} == {k: v for k, v in s.items() if k not in loose}), None)
             if same and s['from'].startswith(f'{s["line"] + 1}:start'):
                 same.update(to=s['to'], line=s['line'], line_set=same['line_set'] | s['line_set'], **({'m1': max(same['m1'], s['m1'])} if 'm1' in s else {}))
@@ -211,8 +229,9 @@ class Stage:
     # ---- camera
     def points(self, k, m, ahead=.35):
         """What must be seen around moment m of line k: marked players and the ball if the line shows it."""
+        self.use(k)
         ids = [w for s in self.show if s['line_set'] & {k} and s['k'] != 'focus' for w in (s.get('who'), s.get('a'), s.get('b')) if w]
-        if self.lines[k].get('ball', True) and k != self.n - 1 and not (k == 0 and self.hook):
+        if self.with_ball(k):
             ids.append('ball')
         out, who = [], list(dict.fromkeys(ids)) or ['ball']
         for w in who:
@@ -227,17 +246,22 @@ class Stage:
                 out += [direct.at(track, self.scene, x)[:2] for x in np.linspace(s['m0'], s['m1'], 5)]
         return who, np.array(out)
 
-    @staticmethod
-    def fit(pts, least=40, most=130, side=0.0, flat=None):
+    def with_ball(self, k):
+        return self.lines[k].get('ball', True) and k != self.n - 1 and not (k == 0 and self.hook)
+
+    @classmethod
+    def fit(cls, pts, least=40, most=130, side=0.0, flat=None, safe=None, aim=None):
         """The nearest camera that has all points in the safe part of the picture."""
-        l, r, t, b = SAFE
+        (l, r, t, b), aim = safe or cls.safe, aim or cls.aim
+        a = np.radians(side)
+        right, ahead = np.array([np.cos(a), -np.sin(a)]), np.array([np.sin(a), np.cos(a)])
         look = (pts.min(0) + pts.max(0)) / 2
         for D in np.arange(least, most, 2.0):
             el = flat or float(np.interp(D, [36, 50, 70, 100, 130], [38, 39, 45, 54, 57]))
             for _ in range(5):
-                q = np.array([direct.project((look[0], look[1], D, el, side), *p) for p in pts])
-                off = np.array([(q[:, 0].min() + q[:, 0].max()) / 2 - 540, (q[:, 1].min() + q[:, 1].max()) / 2 - 1095])
-                look = look + np.array([off[0], off[1] / np.sin(np.radians(el))]) * D / 2020
+                q = np.array([direct.project((look[0], look[1], D, el, side), *p, view=cls.view) for p in pts])
+                off = np.array([(q[:, 0].min() + q[:, 0].max()) / 2 - aim[0], (q[:, 1].min() + q[:, 1].max()) / 2 - aim[1]])
+                look = look + (off[0] * right + off[1] / np.sin(np.radians(el)) * ahead) * D / 2020
             if q[:, 0].min() >= l and q[:, 0].max() <= r and q[:, 1].min() >= t and q[:, 1].max() <= b:
                 break
         return look, float(D), el
@@ -291,7 +315,7 @@ class Stage:
     # ---- places for names and numbers
     def boxes(self, s, cam, m, dx, dy, below=False):
         """(left, top, right, bottom) of a name or pill, with the same sums as Board.tsx."""
-        pos = lambda w, x=m: direct.project(cam, *direct.at(self.scene['ball'] if w == 'ball' else self.by[w]['p'], self.scene, x)[:2])
+        pos = lambda w, x=m: direct.project(cam, *direct.at(self.scene['ball'] if w == 'ball' else self.by[w]['p'], self.scene, x)[:2], view=self.view)
         size = s.get('size', 42)
         if s['k'] == 'label':
             x, y, k = pos(s['who'])
@@ -302,7 +326,8 @@ class Stage:
             x, y = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2
         w, h = len(s['text']) * size * .55 + size * 1.1, size * 1.5
         raw = (x + dx, y + dy)
-        px, py = min(max(raw[0], w / 2 + 34), 1046 - w / 2), min(max(raw[1], 660), 1340)
+        l, r, top, low = self.pill
+        px, py = min(max(raw[0], w / 2 + l), r - w / 2), min(max(raw[1], top), low)
         return (px - w / 2, py - h / 2, px + w / 2, py + h / 2), abs(px - raw[0]) + abs(py - raw[1])
 
     def lay_out(self, props):
@@ -313,6 +338,7 @@ class Stage:
         texts.sort(key=lambda x: (x[0]['k'] != 'label', x[0]['line']))
         for s, q in texts:
             best = None
+            self.use(s['line'])
             ts = t_of(q)
             frames = [(t, props['cam'][int(t * FPS)], props['match'][int(t * FPS)]) for t in ts]
             size = s.get('size', 42)
@@ -329,20 +355,20 @@ class Stage:
                     box, moved = self.boxes(s, cam, m, dx, dy, below)
                     cost += moved * 6
                     for o, oq, odx, ody, obelow in placed:
-                        if oq['from'] - .1 < t < oq['to'] + .1:
+                        if oq['from'] - .1 < t < oq['to'] + .1 and self.same(o, s):
                             cost += over(box, self.boxes(o, cam, m, odx, ody, obelow)[0], 14) * .5
                     for p in self.scene['players']:
-                        x, y, k = direct.project(cam, *direct.at(p['p'], self.scene, m)[:2])
+                        x, y, k = direct.project(cam, *direct.at(p['p'], self.scene, m)[:2], view=self.view)
                         body = (x - .55 * k, y - 2.6 * k, x + .55 * k, y + .2 * k)
                         loud = p['id'] in {w for z in self.show if z['k'] == 'ring' and z['line'] == s['line'] for w in (z.get('who'),)}
                         cost += over(box, body, 0) * (.05 if loud else .004)
                     b = direct.at(self.scene['ball'], self.scene, m)
-                    x, y, k = direct.project(cam, b[0], b[1], b[2])
+                    x, y, k = direct.project(cam, b[0], b[1], b[2], view=self.view)
                     cost += over(box, (x - 22, y - 22, x + 22, y + 22), 6) * .25
                     if any(z['k'] == 'meter' and o['from'] <= t < o['to'] for z, o in zip(self.show, props['show'])):
                         cost += over(box, (150, 1360, 950, 1470), 10) * .5
-                    cost += over(box, (0, 0, 1080, 675), 0) * .5               # captions and his face
-                    if s['line'] == self.n - 1:
+                    cost += sum(over(box, x, 0) for x in self.busy) * .5       # captions, his face, the score
+                    if s['line'] == self.n - 1 and self.view is direct.TALL:
                         cost += over(box, (190, 1392, 890, 1480), 10) * .5     # the closing text
                 if best is None or cost < best[0]:
                     best = (cost, dx, dy, below)
@@ -353,9 +379,13 @@ class Stage:
             if below:
                 s['below'] = True
             placed.append((s, q, dx, dy, below))
-        self.crowded = [s['text'] for (s, q) in texts for (o, oq) in texts if s is not o and max(q['from'], oq['from']) + .3 < min(q['to'], oq['to'])
+        self.crowded = [s['text'] for (s, q) in texts for (o, oq) in texts if s is not o and self.same(o, s) and max(q['from'], oq['from']) + .3 < min(q['to'], oq['to']) and self.use(s['line']) is None
                         for t in [(max(q['from'], oq['from']) + min(q['to'], oq['to'])) / 2] for cam, m in [(props['cam'][int(min(t, props['dur'] - .06) * FPS)], props['match'][int(min(t, props['dur'] - .06) * FPS)])]
                         if over(self.boxes(s, cam, m, s.get('dx', 0), s.get('dy', 0), s.get('below', False))[0], self.boxes(o, cam, m, o.get('dx', 0), o.get('dy', 0), o.get('below', False))[0], -6) > 400]
+
+    def same(self, a, b):
+        """Do two marks belong to the same move?"""
+        return True
 
     # ---- all together
     def pack(self, head):

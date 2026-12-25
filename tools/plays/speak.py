@@ -16,4 +16,4 @@ def pretend(pack, rate=1.0):
             t += d + (.16 if shown[-1] in '.,?!:' else .02)
         phrases.append(dict(line=i, words=ws, a=round(start, 3), b=round(ws[-1]['b'], 3)))
         t += .6
-    return timeline.place(phrases, pack['drop'])
+    return timeline.place(phrases, pack.get('drop'), pack.get('pace'))
