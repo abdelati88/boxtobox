@@ -20,6 +20,7 @@ import zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bot
+import update
 from common import ROOT, Stop, load, save
 
 JOBS, OUT = os.path.join(ROOT, 'jobs'), os.path.join(ROOT, 'out')
@@ -64,7 +65,7 @@ class Factory:
         self.line, self.home, self.lock = line, home, threading.RLock()
         self.file = os.path.join(home, 'state.json')
         self.s = load(self.file) if os.path.exists(self.file) else dict(seen=0, jobs={})
-        self.packs, self.fails = episodes(), {}
+        self.packs, self.fails, self.restart = episodes(), {}, False
 
     def keep(self):
         save(self.file, self.s)
@@ -134,6 +135,10 @@ class Factory:
             self.offer(self.packs[j['id']] if j else self.upcoming(), again=bool(j))
         elif t in ('حالة', 'الحالة', 'status', '/status'):
             self.line.say(self.report())
+        elif t in ('تحديث', 'update', '/update'):
+            update.fetch()
+            if not self.offer_update(asked=True):
+                self.line.say('عندك آخر نسخة ✓')
         else:
             self.line.say(bot.HELP)
 
@@ -148,6 +153,8 @@ class Factory:
 
     def on_button(self, e):
         what, _, rest = e['data'].partition(':')
+        if what == 'up':
+            return self.update(rest)
         i, _, rev = rest.partition(':')
         j = self.job(i)
         if i not in self.packs or (rev and j and str(j['rev']) != rev):
@@ -195,6 +202,45 @@ class Factory:
         save(os.path.join(ROOT, 'episodes', p['id'] + '.json'), p, compact=True)
         self.packs = episodes()
         self.offer(self.packs[p['id']])
+
+    # ---- a new version of the factory
+    def offer_update(self, asked=False):
+        new = update.news()
+        if not new or (self.s.get('offered') == new[0] and not asked):
+            return False
+        self.line.say(f'🆕 فيه تحديث للمصنع:\n{new[1]}\n\nأركّبه؟ بياخد حوالي دقيقة.', [[('✅ ركّبه', f'up:{new[0]}'), ('⏰ بعدين', 'up:later')]])
+        self.s['offered'] = new[0]
+        self.keep()
+        return True
+
+    def update(self, version):
+        if version == 'later':
+            return self.line.say('ماشي. اكتب "تحديث" في أي وقت.')
+        self.line.say('⏳ بركّب التحديث...')
+        if update.install(version):
+            self.line.say('✅ التحديث اتركّب.')
+            self.restart = True                      # the background service starts the new version by itself
+        else:
+            self.line.say('⚠️ التحديث معداش الفحص، فرجّعت النسخة القديمة. كل حاجة شغالة زي ما كانت.')
+
+    def daily(self):
+        """Once a day, and at every start."""
+        if update.fetch():
+            update.episodes()
+            with contextlib.suppress(Exception):
+                self.offer_update()
+        self.packs = episodes()
+
+    def youtube_reminder(self, after=2 * 3600):
+        """The key is here but the channel was never linked: say it once."""
+        has = lambda name: os.path.exists(os.path.join(bot.CONFIG, name))
+        if has('youtube_token.json') or not has('youtube_client.json') or self.s.get('youtube_told'):
+            return
+        first = self.s.setdefault('youtube_since', time.time())
+        if time.time() - first > after:
+            self.line.say(f'📺 ناقص بس تربط قناة يوتيوب، مرة واحدة. من الماك افتح:\n{bot.PAGE}/youtube\n\nاختار حساب القناة، ووافق. وبعدها هتنشر بزرار من هنا.')
+            self.s['youtube_told'] = True
+            self.keep()
 
     def add_video(self, i, path):
         with self.lock:
@@ -292,7 +338,8 @@ class Factory:
         if os.path.exists(os.path.join(bot.CONFIG, 'youtube_token.json')):
             self.line.say(text, [[('🌍 انشر عام', f'pub:{i}:{rev}'), ('🔒 ارفع خاص', f'priv:{i}:{rev}')]])
         else:
-            self.line.say(text + '\n\nانزّل الفيديو من الرسالة اللي فوق، وارفعه من تطبيق يوتيوب على قناة Box to Box.')
+            link = f'\n\nعايز زرار نشر هنا؟ اربط القناة مرة واحدة من الماك: {bot.PAGE}/youtube' if os.path.exists(os.path.join(bot.CONFIG, 'youtube_client.json')) else ''
+            self.line.say(text + '\n\nنزّل الفيديو من الرسالة اللي فوق، وارفعه من تطبيق يوتيوب على قناة Box to Box.' + link)
 
     def publish(self, j, pack, privacy):
         p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'youtube_upload.py'), j['id'], str(j['rev']), privacy], capture_output=True, text=True, timeout=3600)
@@ -303,15 +350,6 @@ class Factory:
             return
         self.move(j['id'], 'published', link=link.group(0))
         self.line.say(('🌍 نزلت: ' if privacy == 'public' else '🔒 اترفعت خاص: ') + link.group(0))
-
-
-def refresh_episodes(day):
-    """Once a day: fetch new episode files from GitHub. Only data in episodes/ is taken, never code."""
-    if not os.path.isdir(os.path.join(ROOT, '.git')):
-        return
-    git = lambda *a: subprocess.run(['git', '-C', ROOT, *a], capture_output=True, text=True, timeout=120, env=dict(os.environ, GIT_TERMINAL_PROMPT='0'))
-    if git('fetch', '-q', 'origin', 'main').returncode == 0:
-        git('checkout', '-q', 'origin/main', '--', 'episodes')
 
 
 def main():
@@ -330,11 +368,15 @@ def main():
         try:
             today = datetime.datetime.now(CAIRO).date()
             if today != day:
-                refresh_episodes(today)
-                f.packs, day = episodes(), today
+                f.daily()
+                day = today
+            f.youtube_reminder()
             r = line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
             for e in sorted(r.get('events', []), key=lambda e: e['seq']):
                 f.handle(e)
+                if f.restart:
+                    line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
+                    return                           # launchd starts the new version within half a minute
             busy = f.build_one()
             quiet = 0
         except KeyboardInterrupt:

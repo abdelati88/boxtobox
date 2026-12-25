@@ -1,15 +1,19 @@
-"""The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit."""
+"""The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit.
+/youtube links the channel once: it sends him to Google's own page and takes the answer."""
+import html
 import http.server
 import json
 import os
 import threading
 import urllib.parse
 
-from common import ROOT
+import youtube_auth
+from common import ROOT, Stop
 
 PORT = 8799
 HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}
 LIMIT = 600 * 1024 * 1024
+BACK = f'http://127.0.0.1:{PORT}/youtube/back'
 KINDS = {'video/mp4': 'mp4', 'video/webm': 'webm', 'video/quicktime': 'mov'}
 _wake = threading.Event()
 
@@ -20,6 +24,8 @@ def wait(seconds):
 
 
 def handler(factory):
+    link = {}                                        # the sign-in that is open right now
+
     class Page(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -50,7 +56,42 @@ def handler(factory):
                     return self.reply(200, f.read(), 'font/woff2')
             if url.path == '/api/now':
                 return self.reply(200, self.now())
+            if url.path == '/youtube':
+                return self.to_google()
+            if url.path == '/youtube/back':
+                return self.from_google({k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()})
             self.reply(404, dict(error='not found'))
+
+        def tell(self, text):
+            self.reply(200, f'<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>Box to Box</title><body style="font:600 26px/1.7 system-ui;background:#141b2c;color:#fff2df;display:grid;place-items:center;min-height:90vh;text-align:center;padding:0 24px"><p>{html.escape(text)}</p>'.encode(), 'text/html; charset=utf-8')
+
+        def to_google(self):
+            if os.path.exists(youtube_auth.TOKEN):
+                return self.tell('قناة يوتيوب مربوطة بالفعل ✓')
+            try:
+                url, keep = youtube_auth.begin(BACK)
+            except Stop as e:
+                return self.tell(str(e))
+            link.clear()
+            link.update(keep)
+            self.send_response(302)
+            self.send_header('Location', url)
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+        def from_google(self, q):
+            keep = dict(link)
+            link.clear()                             # one answer per sign-in
+            try:
+                name = youtube_auth.finish(keep, q.get('state', ''), q.get('code', ''), q.get('error', ''))
+            except Stop as e:
+                return self.tell(str(e))
+            self.tell(f'قناة {name} اتربطت ✓ تقدر تقفل الصفحة.')
+            try:
+                factory.line.say(f'📺 قناة {name} اتربطت ✓\nمن دلوقتي، بعد ما توافق على أي حلقة هيظهرلك زرار النشر هنا.')
+            except Exception as e:                   # the link itself is saved; only the message did not go out
+                print('youtube link message:', e, flush=True)
 
         def now(self):
             with factory.lock:
