@@ -170,6 +170,7 @@ class Week(unittest.TestCase):
             except urllib.error.HTTPError as e:
                 return e.code
         try:
+            self.assertEqual(json.loads(web.open(f'http://{here}/status/refused').read()), [])
             q = now()                                # nothing else is waiting: the first part
             self.assertEqual((q['id'], q['status'], q['title'], len(q['week']['parts'])), (self.parts[0], 'sent', 'البداية', 7))
             self.assertIsNone(q['short'])
@@ -218,6 +219,14 @@ class Week(unittest.TestCase):
         self.assertEqual(len(self.line.sent), n)
         self.f.week_written(dict(kind='week', error='no_ai'), True)
         self.assertEqual(self.f.s['week_wanted'], 'week-1228')
+
+    def test_the_weekend_only_finishes(self):
+        saturday = datetime(2027, 1, 2, 10, 0)
+        self.assertFalse(self.f.week_due(saturday))  # nothing new at the weekend
+        os.makedirs(self.f.made_here('week-notes/week-1228'))
+        self.assertTrue(self.f.week_due(saturday))   # but what was begun goes on
+        self.assertFalse(self.f.week_due(datetime(2027, 1, 2, 4, 0)))
+        self.assertTrue(self.f.week_due(datetime(2027, 1, 4, 10, 0)))                                     # and Monday starts the next one
 
     def test_his_wish_comes_before_the_long_video(self):
         """Writing it takes an hour. When he asks for a match meanwhile, it stops, and goes on later."""
