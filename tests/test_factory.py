@@ -47,7 +47,9 @@ class FakeLine:
 class Talk(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.mkdtemp()
-        self.line = FakeLine()
+        self.line, self.real = FakeLine(), worker.episodes
+        # the match episodes of the repository get old, so the conversation is tested with the plays only
+        worker.episodes = lambda: {i: p for i, p in self.real().items() if p['kind'] == 'play' or os.path.exists(os.path.join(worker.MADE, i + '.json'))}
         self.f = worker.Factory(self.line, self.home)
         self.old_out, worker.OUT = worker.OUT, os.path.join(self.home, 'out')
         self.old_cfg, bot.CONFIG = bot.CONFIG, os.path.join(self.home, 'config')
@@ -56,7 +58,7 @@ class Talk(unittest.TestCase):
         self.seq, self.ids = 0, list(self.f.packs)
 
     def tearDown(self):
-        worker.OUT, bot.CONFIG, worker.MADE = self.old_out, self.old_cfg, self.old_made
+        worker.OUT, bot.CONFIG, worker.MADE, worker.episodes = self.old_out, self.old_cfg, self.old_made, self.real
         shutil.rmtree(self.home)
 
     def ev(self, type, **q):
@@ -75,8 +77,8 @@ class Talk(unittest.TestCase):
         self.f.deliver(j, self.f.packs[j['id']], dict(dict(status='ready', video=v, seconds=28.6, unclear=[], notes=[]), **r))
 
     def test_all_episodes_are_valid(self):
-        self.assertGreaterEqual(len(self.f.packs), 6)
-        for p in self.f.packs.values():
+        self.assertGreaterEqual(len(self.f.packs), 15)
+        for p in self.real().values():
             self.assertLess(len(bot.card(p)['text']), 4096)
             self.assertLessEqual(len(p['title']), 100)
             for b in bot.card(p)['buttons'][0]:
