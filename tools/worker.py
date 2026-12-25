@@ -24,29 +24,44 @@ import update
 from common import ROOT, Stop, load, save
 
 JOBS, OUT = os.path.join(ROOT, 'jobs'), os.path.join(ROOT, 'out')
+MADE = os.path.join(JOBS, 'made')                    # episodes that this Mac made by itself (tools/auto/supply.py)
 WAIT = 20                                            # seconds between two looks at n8n
 CAIRO = zoneinfo.ZoneInfo('Africa/Cairo')
 MAX_TRIES = 2
+FRESH = 6                                            # days that a match episode goes before the plays
+LOOK = 2 * 3600                                      # how often the Mac looks for a new match
 ID = re.compile(r'^[a-z0-9-]{3,60}$')
 
 
+def path_of(i):
+    """The file of an episode: made here, or from the repository."""
+    mine = os.path.join(MADE, i + '.json')
+    return mine if os.path.exists(mine) else os.path.join(ROOT, 'episodes', i + '.json')
+
+
 def episodes():
-    """All ready episodes: matches first (they get old quickly), then plays in the order of episodes/order.txt."""
-    packs = {}
-    for f in sorted(glob.glob(os.path.join(ROOT, 'episodes', '*.json'))):
+    """All ready episodes: fresh matches first, then plays in the order of episodes/order.txt, old matches last."""
+    packs, order = {}, os.path.join(ROOT, 'episodes', 'order.txt')
+    for f in sorted(glob.glob(os.path.join(ROOT, 'episodes', '*.json')) + glob.glob(os.path.join(MADE, '*-*.json'))):
         try:
             p = load(f)
             check_pack(p)
             packs[p['id']] = p
         except (ValueError, KeyError, TypeError) as e:
             print('skipping', os.path.basename(f), e)
-    order = os.path.join(ROOT, 'episodes', 'order.txt')
     names = []
     if os.path.exists(order):
         with open(order, encoding='utf-8') as f:
             names = f.read().split()
-    rank = {n: i for i, n in enumerate(names)}
-    return dict(sorted(packs.items(), key=lambda kv: (kv[1]['kind'] != 'match', rank.get(kv[0], 999), kv[0])))
+    rank, today = {n: i for i, n in enumerate(names)}, datetime.datetime.now(CAIRO).date()
+
+    def place(kv):
+        i, p = kv
+        if p['kind'] == 'match':
+            old = (today - datetime.date.fromisoformat(p['day'])).days if p.get('day') else 0
+            return (0 if old <= FRESH else 2, old, i)
+        return (1, rank.get(i, 999), i)
+    return dict(sorted(packs.items(), key=place))
 
 
 def check_pack(p):
@@ -66,6 +81,7 @@ class Factory:
         self.file = os.path.join(home, 'state.json')
         self.s = load(self.file) if os.path.exists(self.file) else dict(seen=0, jobs={})
         self.packs, self.fails, self.restart = episodes(), {}, False
+        self.maker, self.asked = None, False         # the program that writes a new episode in the background
 
     def keep(self):
         save(self.file, self.s)
@@ -135,6 +151,8 @@ class Factory:
             self.offer(self.packs[j['id']] if j else self.upcoming(), again=bool(j))
         elif t in ('حالة', 'الحالة', 'status', '/status'):
             self.line.say(self.report())
+        elif t.split()[:1] and t.split()[0] in ('ماتش', 'مباراة', 'match', '/match'):
+            self.want_match(t)
         elif t in ('تحديث', 'update', '/update'):
             update.fetch()
             if not self.offer_update(asked=True):
@@ -144,7 +162,9 @@ class Factory:
 
     def offer(self, pack, again=False):
         if pack is None:
-            self.line.say('خلصت كل الحلقات الجاهزة 👏 قول لـ Claude يجهّزلك غيرها.')
+            if not self.make('play', asked=True):
+                self.asked = True                    # one is being written already
+            self.line.say('خلصت كل الحلقات الجاهزة 👏 بكتب واحدة جديدة، وهبعتهالك أول ما تخلص.')
             return
         c = bot.card(pack, again)
         self.line.ask('send', dict(text=c['text'], buttons=c['buttons']))
@@ -202,6 +222,72 @@ class Factory:
         save(os.path.join(ROOT, 'episodes', p['id'] + '.json'), p, compact=True)
         self.packs = episodes()
         self.offer(self.packs[p['id']])
+
+    # ---- new episodes, written on this Mac
+    def make(self, *what, asked=False):
+        """Starts the writer in the background. The bot keeps answering meanwhile."""
+        if self.maker:
+            return False
+        os.makedirs(MADE, exist_ok=True)
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(os.path.join(MADE, 'last.json'))
+        left = sum(1 for i, p in self.packs.items() if i not in self.s['jobs'] and p['kind'] == 'play')
+        awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []
+        with open(os.path.join(MADE, 'maker.log'), 'a', encoding='utf-8') as log:
+            self.maker = subprocess.Popen([*awake, sys.executable, '-u', os.path.join(ROOT, 'tools', 'auto', 'supply.py'), *what, '--left', str(left)], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+        self.asked, self.s['made_at'] = asked, time.time()
+        self.keep()
+        return True
+
+    def want_match(self, text):
+        sys.path.insert(1, os.path.join(ROOT, 'tools', 'auto'))
+        import wiki
+        club = wiki.club_named(text)
+        if len(text.split()) > 1 and not club:
+            return self.line.say('معرفتش الفريق ده. اكتب مثلًا: ماتش أرسنال، ماتش السيتي، ماتش الريال.')
+        if self.make('match', *([club] if club else []), asked=True):
+            self.line.say('⚽️ بدوّر على آخر ماتش وبكتب حلقته. بياخد من 10 لـ 25 دقيقة، وهبعتهالك أول ما تخلص.')
+        else:
+            self.line.say('بكتب حلقة دلوقتي. أول ما تخلص اطلب اللي بعدها.')
+
+    def health(self):
+        """For http://localhost:8799/status, on this Mac only. No keys and no addresses."""
+        def tail(path, n=40):
+            with contextlib.suppress(OSError):
+                with open(path, encoding='utf-8', errors='replace') as f:
+                    return [re.sub(r'https?://\S*/webhook/\S*', '(n8n)', x.rstrip())[:400] for x in f.readlines()[-n:]]
+            return []
+        last, has = os.path.join(MADE, 'last.json'), lambda name: os.path.exists(os.path.join(bot.CONFIG, name))
+        sys.path.insert(1, os.path.join(ROOT, 'tools', 'auto'))
+        import brain
+        return dict(version=update.git('log', '-1', '--format=%h %cd %s').stdout.strip(), python=sys.version.split()[0], ai=brain.installed(), youtube=dict(key=has('youtube_client.json'), linked=has('youtube_token.json')),
+                    writing=bool(self.maker), last=load(last) if os.path.exists(last) else None, jobs={i: j['status'] for i, j in self.s['jobs'].items()}, ready=[i for i in self.packs if i not in self.s['jobs']],
+                    maker_log=tail(os.path.join(MADE, 'maker.log')), log=tail(os.path.expanduser('~/Library/Logs/box-to-box.log')))
+
+    def look_for_new(self):
+        """Every two hours from six in the morning: did a big match end? Are there enough plays?"""
+        if self.maker:
+            if self.maker.poll() is not None:
+                self.maker = None
+                self.made()
+        elif datetime.datetime.now(CAIRO).hour >= 6 and time.time() - self.s.get('made_at', 0) > LOOK:
+            self.make('auto')
+
+    def made(self):
+        path, asked = os.path.join(MADE, 'last.json'), self.asked
+        r = load(path) if os.path.exists(path) else dict(error='crash')
+        self.packs = episodes()
+        pack = self.packs.get(r.get('id'))
+        if pack:
+            now = self.waiting()
+            if now and pack['kind'] == 'match' and self.packs[now['id']]['kind'] == 'play':
+                self.move(now['id'], 'later')        # a match gets old, a play does not
+                now = None
+            if asked or (pack['kind'] == 'match' and not now and datetime.datetime.now(CAIRO).hour >= 9):
+                self.offer(pack)
+        elif asked:
+            why = dict(nothing='مفيش ماتش خلص قريب أقدر أحكيه.', no_ai='أداة الذكاء الاصطناعي على الماك مردتش. جرّب كمان شوية.', offline='النت على الماك مش شغال.', bad='ملقيتش تقارير كفاية أتأكد منها عن الماتش ده، فمكتبتش حاجة مش متأكد منها.')
+            self.line.say('⚠️ ' + why.get(r.get('error'), 'حصلت مشكلة وأنا بكتب الحلقة. جرّب تاني.') + ('' if r.get('error') == 'nothing' else '\nوعندك "جديد" لحلقة جاهزة دلوقتي.'))
 
     # ---- a new version of the factory
     def offer_update(self, asked=False):
@@ -287,7 +373,7 @@ class Factory:
         with open(os.path.join(folder, 'build.log'), 'a', encoding='utf-8') as log, self.still_here():
             try:
                 awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []      # the Mac must not fall asleep in the middle
-                subprocess.run([*awake, sys.executable, os.path.join(ROOT, 'tools', 'make_episode.py'), os.path.join(ROOT, 'episodes', j['id'] + '.json'), folder, *videos], stdout=log, stderr=log, timeout=3600)
+                subprocess.run([*awake, sys.executable, os.path.join(ROOT, 'tools', 'make_episode.py'), path_of(j['id']), folder, *videos], stdout=log, stderr=log, timeout=3600)
             except subprocess.TimeoutExpired:
                 pass
         if j['status'] != 'recorded' or len(self.job(j['id'])['videos']) != len(videos):
@@ -371,6 +457,7 @@ def main():
                 f.daily()
                 day = today
             f.youtube_reminder()
+            f.look_for_new()
             r = line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
             for e in sorted(r.get('events', []), key=lambda e: e['seq']):
                 f.handle(e)

@@ -1,5 +1,5 @@
 """The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit.
-/youtube links the channel once: it sends him to Google's own page and takes the answer."""
+/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing, for whoever repairs it."""
 import html
 import http.server
 import json
@@ -56,6 +56,8 @@ def handler(factory):
                     return self.reply(200, f.read(), 'font/woff2')
             if url.path == '/api/now':
                 return self.reply(200, self.now())
+            if url.path == '/status':
+                return self.reply(200, factory.health())
             if url.path == '/youtube':
                 return self.to_google()
             if url.path == '/youtube/back':
