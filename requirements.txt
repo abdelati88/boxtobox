@@ -5,3 +5,4 @@ av
 mediapipe
 onnxruntime
 pyloudnorm
+kokoro-onnx

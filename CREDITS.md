@@ -9,6 +9,7 @@
 | Drum recordings behind the signature music | [Virtuosity Drums](https://github.com/sfzinstruments/virtuosity_drums) | CC0 |
 | Cairo typeface | [Google Fonts](https://fonts.google.com/specimen/Cairo) | SIL Open Font License, see `public/CAIRO_LICENSE.txt` |
 | Listening model | [wav2vec2-base-960h](https://huggingface.co/facebook/wav2vec2-base-960h) | Apache 2.0, downloaded at install |
+| The voice that reads a script to him before he records (never in a video) | [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) with [kokoro-onnx](https://github.com/thewh1teagle/kokoro-onnx) | Apache 2.0 and MIT, downloaded at install. It finds the sounds of the words with [phonemizer](https://github.com/bootphon/phonemizer) and [eSpeak NG](https://github.com/espeak-ng/espeak-ng) (GPL 3), which are installed as separate packages |
 | Face landmarks | [MediaPipe](https://ai.google.dev/edge/mediapipe) | Apache 2.0, downloaded at install |
 
 The music was played by us from the score with those recordings. No AI music and no match footage is used.

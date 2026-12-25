@@ -24,7 +24,7 @@ uv pip install -q --python .venv/bin/python -r requirements-mac.txt
 npm ci --no-audit --no-fund --loglevel=error
 npx remotion browser ensure >/dev/null
 
-say "3/6 بنزّل ملفات السمع ومتابعة الشفايف (حوالي 380 ميجا، مرة واحدة)"
+say "3/6 بنزّل ملفات السمع والصوت ومتابعة الشفايف (حوالي 590 ميجا، مرة واحدة)"
 .venv/bin/python -c "import sys; sys.path.insert(0, 'tools'); import common; [common.model(m) for m in common.MODEL_FILES]"
 
 say "4/6 بجرّب المصنع على الماك"
