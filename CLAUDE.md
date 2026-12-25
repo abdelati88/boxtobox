@@ -1,0 +1,29 @@
+# Box to Box factory: rules for anyone (or any AI) who works on this code
+
+1. **Nothing is published without the owner's button in Telegram.** `ok:` only unlocks the YouTube buttons. Never call `youtube_upload.py` yourself.
+2. **Never press Execute or Test Workflow in n8n.** It moves the Telegram webhook to test mode and the bot goes silent. Change `n8n/*.js`, run `python3 n8n/build_workflow.py`, test, then update the live workflow.
+3. **No secrets in this repository.** The Mac's key lives in `~/.config/box-to-box/` (mode 600). The bot token lives in n8n Credentials. The real workflow file (`*.real.json`) holds the owner's chat id and the secret address, so it is never committed.
+4. **Keep it apart from the tech factory.** Own bot, own workflow, own config folder, own YouTube token, own background service (`com.boxtobox.factory`).
+5. **Every number in a script is measured.** `tools/plays/week1.py` checks each claim against the tracking data (`check(...)`). A claim that cannot be checked is not written.
+6. **Render only with the official chrome-headless-shell.** A desktop Chrome drops frames into the video.
+7. **His recordings are private.** `jobs/` and `out/` never leave this Mac except to his own Telegram chat and, after his button, to his own channel.
+8. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
+
+## Map
+
+| Part | Where |
+|---|---|
+| What an episode is (script, positions, what to show) | `episodes/*.json` |
+| Recording to finished video | `tools/make_episode.py` → `listen.py` (finds the lines), `face.py` (lips, face clip), `timeline.py` (fits his words to the music), `sound.py`, `direct.py` (tells the board what to draw), `render.mjs` |
+| The drawing | `src/Board.tsx` |
+| The engine on the Mac, the recording page | `tools/worker.py`, `tools/page.py`, `tools/recorder.html` |
+| What the bot says | `tools/bot.py` |
+| The messenger | `n8n/` |
+| New plays from open data | `tools/plays/week1.py`, preview with `tools/plays/preview.py` |
+
+## Tests
+
+```
+.venv/bin/python tests/test_factory.py        # the whole conversation, without Telegram
+.venv/bin/python tests/test_render.py --all   # one picture of every episode
+```
