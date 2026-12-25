@@ -43,7 +43,8 @@ def nulls(x, s):
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'), (writer, 'REFUSED'))]
+        writer.REFUSED = os.path.join(self.dir, 'refused.json')
         watch.HOME, watch.calmly = os.path.join(self.dir, 'watch'), lambda games: watch.ideas()
         supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
@@ -167,9 +168,14 @@ class Auto(unittest.TestCase):
     def test_bad_script_never_becomes_an_episode(self):
         wrong = copy.deepcopy(self.good)
         wrong['lines'][4]['from'] = 'e9'
+        wrong['lines'][-1]['text'] = wrong['lines'][-1]['say'] = 'Go over them.'
         self.answers(*[wrong] * writer.ROUNDS)
         with self.assertRaises(stage.Bad):
             match.episode(self.games[0])
+        kept = writer.load(writer.REFUSED)           # for whoever repairs the factory
+        self.assertEqual((len(kept), kept[0]['task'], kept[0]['answer']['lines'][4]['from']), (writer.ROUNDS, f'match script {writer.ROUNDS}', 'e9'))
+        for why in ('the last line should start with "So"', 'there is no moment called "e9"'):                # the AI hears everything at once
+            self.assertTrue(any(why in b for b in kept[0]['problems']), kept[0]['problems'])
 
     def test_no_reports_no_episode(self):
         sources.verify = lambda s: [(0, None), (1, 'these words are not on the page')]
@@ -199,6 +205,41 @@ class Auto(unittest.TestCase):
         for bad in (dict(steps=q['steps'][:-1]), dict(steps=[dict(q['steps'][0], at=[90, 3]), *q['steps'][1:]]), dict(people=q['people'][:2])):
             with self.assertRaises(stage.Bad):
                 rebuild.rebuild(dict(q, **bad))
+
+    def test_a_careless_guess_becomes_football(self):
+        """Reports have no metres. A small mistake of the AI is repaired; a big one goes back with the numbers that would work, twice."""
+        person = lambda i, team, pos: dict(id=i, name=i.title(), team=team, pos=pos)
+        step = lambda who, do, at, **q: dict(dict(who=who, do=do, at=at, first_time=False, wait=0), **q)
+        run = lambda who, a, b, start, end: {'who': who, 'from': a, 'to': b, 'start': start, 'end': end}
+        q = dict(phase='settled', back_line_att=4, back_line_def=4, people=[person('egan', 'def', 'LCB'), person('foden', 'att', 'AM'), person('doku', 'att', 'LW'), person('haaland', 'att', 'CF')],
+                 steps=[step('egan', 'header pass', [2, 14]), step('foden', 'pass', [-4, 26]), step('doku', 'cross', [-24, 14]), step('haaland', 'header', [3, 6], first_time=True, end='right low')],
+                 runs=[run('haaland', [2, 24], [3, 6], 'e2-0.3', 's4')], guards=[dict(who='egan', of='haaland', at='s4', gap=1.2, side='behind')])
+
+        def football(q):
+            scene, m, _ = rebuild.rebuild(q)
+            for p in scene['players']:
+                self.assertLess(max(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5 * scene['fps'] for a, b in zip(p['p'], p['p'][1:])), 11, p['id'])
+            for i, s in enumerate(q['steps'], 1):    # everybody is where his ball is
+                a, b = next(p for p in scene['players'] if p['id'] == s['who'])['p'][round(m[f's{i}'] * 15)], scene['ball'][round(m[f's{i}'] * 15)]
+                self.assertLess(((a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2) ** .5, 2, s['who'])
+            return m
+        football(q)                                  # a defender who heads it away, and a moment with an offset
+        far = dict(q, runs=[run('haaland', [2, 50], [3, 6], 'e3', 's4')])
+        for turn in (0, 1):
+            with self.assertRaises(stage.Bad) as e:
+                rebuild.rebuild(dict(far, round=turn))
+            self.assertRegex(str(e.exception), r'haaland would have to run 4\d m between e3 and s4.*Let him start \d\.\d seconds earlier, or at most \d+ m away')
+        football(dict(far, round=2))
+        there_and_back = dict(q, steps=[step('foden', 'pass', [8, 34]), step('haaland', 'flick', [2, 20], first_time=True), step('foden', 'shot', [5, 9], end='left low')], runs=[], guards=[])
+        self.assertGreater(football(there_and_back)['s3'], football(dict(there_and_back, steps=[step('foden', 'pass', [8, 34]), step('haaland', 'flick', [2, 20], first_time=True), step('foden', 'shot', [7, 28], end='left low')]))['s3'])
+        with self.assertRaises(stage.Bad) as e:      # everything that is wrong, at once
+            rebuild.rebuild(dict(q, steps=[step('egan', 'carry', [2, 14], to=[2, 20]), step('nobody', 'pass', [-4, 26]), q['steps'][3]]))
+        for why in ('egan defends', '"nobody" is not in people'):
+            self.assertIn(why, str(e.exception))
+        with self.assertRaises(stage.Bad) as e:
+            rebuild.rebuild(dict(q, runs=[run('haaland', [2, 24], [3, 6], 'e7', 's4')], guards=[dict(q['guards'][0], of='somebody')], free=[dict(who='doku', at='later', gap=5)]))
+        for why in ('no moment "e7"', '"somebody"', 'no moment "later"'):
+            self.assertIn(why, str(e.exception))
 
     # ---- by itself, every day
     def test_the_supply(self):

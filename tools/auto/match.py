@@ -147,6 +147,14 @@ class Goal:
         return dict(scene=scene, moments=moments, acts=acts, kits=kits(self.match[self.att + '_article'], self.match[self.de + '_article']), score=self.score, goal_at=moments['goal'])
 
 
+def directed(move, make):
+    """make(), and when the lines do not fit the move, the writer also hears when everything happens in it."""
+    try:
+        return make()
+    except Bad as e:
+        raise Bad(f'{e}. (In your move the moments are at these seconds: {", ".join(f"{k} {v:.1f}" for k, v in move["moments"].items())})')
+
+
 def episode(match, leads=(), without=()):
     """`leads` are the ideas of the analysts about this match, `without` the episodes that tell one of its goals already."""
     g = Goal.find(match, leads, without)
@@ -164,7 +172,7 @@ def episode(match, leads=(), without=()):
                     hashtags=['#football', '#soccer', '#tactics', *q['hashtags'][:2], '#shorts'], kits=m['kits'],
                     sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=g.score, credit=CREDIT,
                     day=match['day'], pages=g.pages, researched=g.d, idea=dict(ar=idea['ar'], items=idea['items']) if idea else None, look=g.look)
-        return stage.make(q, m['scene'], m['moments'], m['acts'], head)
+        return directed(m, lambda: stage.make(q, m['scene'], m['moments'], m['acts'], head))
 
     pack, _ = writer.write('match', writer.match_prompt(match, goal, g.text, g.d['unsure'], g.lines), writer.MATCH_SCHEMA, build, g.text, g.allowed, names=True, more=more)
     return pack

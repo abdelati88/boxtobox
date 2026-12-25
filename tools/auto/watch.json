@@ -17,7 +17,6 @@
  {"name": "Between the Posts", "kind": "site", "at": "https://betweentheposts.net/feed/"},
  {"name": "Spielverlagerung", "kind": "site", "at": "https://spielverlagerung.com/feed/"},
  {"name": "Tactics Journal", "kind": "site", "at": "https://tacticsjournal.com/feed.xml"},
- {"name": "Opta Analyst", "kind": "site", "at": "https://theanalyst.com/feed"},
  {"name": "BBC Sport", "kind": "site", "at": "https://feeds.bbci.co.uk/sport/football/rss.xml"},
  {"name": "The Guardian", "kind": "site", "at": "https://www.theguardian.com/football/rss"},
  {"name": "Michael Cox", "kind": "bluesky", "at": "zonal-marking.bsky.social"},

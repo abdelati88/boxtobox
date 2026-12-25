@@ -50,7 +50,8 @@ END = [talk('So, what did we learn this week?', poster='What did|we learn?'),
 class Long(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (long, 'ask'), (sources, 'verify'), (wiki, 'squad'), (watch, 'HOME'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (long, 'ask'), (sources, 'verify'), (wiki, 'squad'), (watch, 'HOME'), (writer, 'REFUSED'))]
+        writer.REFUSED = os.path.join(self.dir, 'refused.json')
         watch.HOME, sources.verify, wiki.squad = os.path.join(self.dir, 'watch'), lambda s: [(i, None) for i in range(len(s))], lambda a: []
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
             self.games = wiki.matches(None, 'Arsenal F.C.', f.read())

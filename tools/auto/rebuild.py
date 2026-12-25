@@ -5,9 +5,14 @@ for that ball position (shape.json, learned from 20 tracked matches), keeps a na
 
 Places are [side, out] in metres, seen by the attacking team: side = left (-34) to right (+34) of the middle of the goal, out = distance from the goal line.
 Step i is one player's action. Moment s<i> = the ball reaches him (or he starts), e<i> = he lets it go. Then: shot, goal.
+
+Reports have no metres and no seconds, so the writer guesses them, and a guess is often a little wrong. What is only a little wrong is
+repaired here: a run starts earlier or nearer, a pass is slower, somebody keeps the ball for a moment. What is very wrong goes back to the
+writer with the numbers that would work. From the third answer on (`round`) it is repaired here too.
 """
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -19,9 +24,14 @@ from stage import Bad
 
 FPS, HZ = 15, 60                                     # stored rate, working rate
 TOP = 8.9                                            # metres a second: a fast player at full speed
+RUN = 7.8                                            # what we ask of somebody over a whole run
+PEAK = 9.8                                           # nobody is ever faster than this on the board
+SMALL = (.8, 6.0)                                    # a run may start so many seconds earlier, or so many metres nearer, without asking the writer
 # what a player can do with the ball: (speed of the ball in m/s, does it fly, height at the end)
 PASS = {'pass': (15, 0, .1), 'through ball': (14.5, 0, .1), 'cutback': (15.5, 0, .1), 'low cross': (18, 0, .15), 'cross': (17.5, 1, 1.9), 'long ball': (19, 1, .3), 'chip': (13, 1, .3),
-        'flick': (10, 0, .3), 'header pass': (11, 1, .6), 'corner': (18, 1, 1.9), 'free kick': (18, 1, 1.9), 'rebound': (9, 0, .2), 'throw-in': (11, 1, .8), 'tackle': (8, 0, .1)}
+        'flick': (10, 0, .3), 'header pass': (11, 1, .6), 'corner': (18, 1, 1.9), 'free kick': (18, 1, 1.9), 'rebound': (9, 0, .2), 'throw-in': (11, 1, .8), 'tackle': (8, 0, .1),
+        'clearance': (13, 1, .4)}
+LOOSE = ('rebound', 'tackle', 'clearance')           # nobody meant this ball to go there: no waiting, no offside
 SHOT = {'shot': 24, 'volley': 23, 'header': 14, 'tap-in': 13, 'chip shot': 12}
 CARRY = {'carry': 5.6, 'dribble': 5.0, 'sprint with the ball': 7.0}
 END = {'left': -2.9, 'right': 2.9, 'middle': 0.3, 'low': .3, 'high': 2.05, 'mid': 1.1}
@@ -58,43 +68,58 @@ class Move:
         self.phase = 'counter' if q.get('phase') == 'counter' else 'settled'
         self.line = {'att': str(q.get('back_line_att', 4)), 'def': str(q.get('back_line_def', 4))}
         self.people = {p['id']: p for p in q['people']}
-        self.slow = {}                               # extra seconds given to a step, when somebody would have to run too fast
+        self.gentle = q.get('round', 0) >= 2           # the writer has tried twice: now everything that can be repaired is repaired
+        self.slow, self.drag = {}, {}                # extra seconds: a man keeps the ball longer, a pass is slower
+        for s in self.steps:                         # a defender who heads the ball away does not pass it
+            if self.people.get(s.get('who'), {}).get('team') == 'def' and s.get('do') in PASS and s['do'] not in LOOSE:
+                s['do'] = 'clearance' if PASS[s['do']][1] else 'rebound'
         self.check()
 
     def check(self):
+        """Everything that does not fit, all at once, so that the writer can repair it in one go."""
         if not 2 <= len(self.steps) <= 9:
             raise Bad('use 2 to 9 steps, the last one is the finish')
         if len(self.people) != len(self.q['people']) or not all(p['team'] in ('att', 'def') for p in self.people.values()):
             raise Bad('every person needs his own id and team "att" or "def"')
+        bad = []
         for i, s in enumerate(self.steps, 1):
-            who, do = s.get('who'), s.get('do')
-            if who not in self.people:
-                raise Bad(f'step {i}: "{who}" is not in people')
-            if self.people[who]['team'] != 'att' and do not in ('tackle', 'rebound'):
-                raise Bad(f'step {i}: only attackers act, except "tackle" or "rebound"')
-            last = i == len(self.steps)
-            if (do in SHOT) != last or not (do in SHOT or do in PASS or do in CARRY):
-                raise Bad(f'step {i}: "{do}" does not fit here. The last step is one of {list(SHOT)}; the others are one of {list(PASS) + list(CARRY)}')
-            spot(s.get('at'), f'step {i} "at"')
-            if do in CARRY:
-                spot(s.get('to'), f'step {i} "to"')
-                nxt = self.steps[i]
-                if nxt['who'] != who or np.hypot(*(spot(nxt['at'], f'step {i + 1}') - spot(s['to'], ''))) > 1.5:
-                    raise Bad(f'step {i}: after a "{do}" the same player acts next, at the place where the run ended')
-            elif not last and self.steps[i]['who'] == who:
-                raise Bad(f'step {i}: {who} passes to himself. Use "carry" when he keeps the ball')
+            try:
+                self.check_step(i, s)
+            except Bad as e:
+                bad.append(str(e))
         f = self.steps[-1]
         if len(str(f.get('end', '')).split()) != 2 or not all(x in END for x in f['end'].split()):
-            raise Bad('the last step needs "end", for example "left low", "right high", "middle mid" (seen by the shooter)')
-        d = np.hypot(*spot(f['at'], 'finish'))
-        if d > 38:
-            raise Bad(f'the finish is {d:.0f} m from goal; check "at" of the last step')
+            bad.append('the last step needs "end", for example "left low", "right high", "middle mid" (seen by the shooter)')
+        if not bad:
+            d = np.hypot(*spot(f['at'], 'finish'))
+            if d > 38:
+                bad.append(f'the finish is {d:.0f} m from goal; check "at" of the last step')
+        if bad:
+            raise Bad('; '.join(bad))
+
+    def check_step(self, i, s):
+        who, do = s.get('who'), s.get('do')
+        if who not in self.people:
+            raise Bad(f'step {i}: "{who}" is not in people')
+        last = i == len(self.steps)
+        if self.people[who]['team'] != 'att' and do not in LOOSE:
+            raise Bad(f'step {i}: {who} defends. A defender can only use "tackle", "rebound" (the ball comes back from him) or "clearance" (he heads or kicks it away); the next step is the player who gets that ball')
+        if (do in SHOT) != last or not (do in SHOT or do in PASS or do in CARRY):
+            raise Bad(f'step {i}: "{do}" does not fit here. The last step is one of {list(SHOT)}; the others are one of {list(PASS) + list(CARRY)}')
+        spot(s.get('at'), f'step {i} "at"')
+        if do in CARRY:
+            spot(s.get('to'), f'step {i} "to"')
+            nxt = self.steps[i]
+            if nxt['who'] != who or np.hypot(*(spot(nxt['at'], f'step {i + 1}') - spot(s['to'], ''))) > 1.5:
+                raise Bad(f'step {i}: after a "{do}" the same player acts next, at the place where the run ended')
+        elif not last and self.steps[i]['who'] == who:
+            raise Bad(f'step {i}: {who} passes to himself. Use "carry" when he keeps the ball')
 
     # ---- the clock and the ball
     def clock(self):
         t, self.m, legs = 1.3, {'start': 0.0}, []
         z, first = .1, spot(self.steps[0]['at'], 'step 1')
-        self.lead = np.array([0, min(2.6, 104 - first[1])]) if self.steps[0]['do'] not in ('corner', 'free kick', 'throw-in', 'tackle', 'rebound') else np.zeros(2)
+        self.lead = np.array([0, min(2.6, 104 - first[1])]) if self.steps[0]['do'] not in ('corner', 'free kick', 'throw-in', *LOOSE) else np.zeros(2)
         legs.append((0, t, first + self.lead, first, .1, .1, 'carry'))                # he already has the ball when the picture starts
         for i, s in enumerate(self.steps, 1):
             a = spot(s['at'], f'step {i}')
@@ -109,7 +134,7 @@ class Move:
                 self.m[f'e{i}'] = t
                 continue
             before = self.steps[i - 2]['do'] if i > 1 else None
-            hold = extra + (0 if s.get('first_time') or do in ('flick', 'header pass', 'tap-in', 'header', 'volley', 'rebound', 'tackle') else .15 if before in CARRY else .55 if i > 1 else .4)
+            hold = extra + (0 if s.get('first_time') or do in ('flick', 'header pass', 'tap-in', 'header', 'volley', *LOOSE) else .15 if before in CARRY else .55 if i > 1 else .4)
             if hold:
                 legs.append((t, t + hold, a, a, z, .1, 'hold'))
                 z = .1
@@ -127,7 +152,7 @@ class Move:
                 b = spot(self.steps[i]['at'], f'step {i + 1}')
                 nxt = self.steps[i]['do']
                 up = {'header': 1.95, 'header pass': 1.9, 'volley': .8, 'flick': up}.get(nxt, min(up, .3)) if fly else up
-                d = max(.3, np.hypot(*(b - a)) / v)
+                d = max(.3, np.hypot(*(b - a)) / v) + self.drag.get(i, 0)
                 legs.append((t, t + d, a, b, z, up, 'air' if fly else 'pass'))
                 t += d
                 z = up
@@ -149,32 +174,135 @@ class Move:
         self.ball = ball
 
     def when(self, name, what):
-        if name not in self.m:
+        """Seconds of a moment: "e2", or "e2-0.3"."""
+        q = re.fullmatch(r'\s*([a-z]+\d*)\s*(?:([+-])\s*(\d*\.?\d+))?\s*', str(name))
+        if not q or q[1] not in self.m:
             raise Bad(f'{what}: there is no moment "{name}". Moments: {", ".join(self.m)}')
-        return self.m[name]
+        return min(max(self.m[q[1]] + (float(q[3]) * (1 if q[2] == '+' else -1) if q[3] else 0), 0.0), self.m['goal'])
 
     # ---- people
     def anchors(self):
-        """Where the described people have to be, and when: {id: [(time, place)]}."""
-        out = {i: [] for i in self.people}
+        """Where the described people have to be, and when: {id: [(time, place, does he meet the ball there, name of the moment)]}."""
+        out, bad = {i: [] for i in self.people}, []
         for i, s in enumerate(self.steps, 1):
             a = spot(s['at'], '')
             if i == 1 and self.lead.any():
-                out[s['who']].append((0.0, a + self.lead + (-.45 if a[0] < 0 else .45, .55)))
+                out[s['who']].append((0.0, a + self.lead + (-.45 if a[0] < 0 else .45, .55), True, 'start'))
             foot = np.array([-.45 if a[0] < 0 else .45, .55])                      # he stands next to the ball, not on it
-            out[s['who']].append((self.m[f's{i}'], a + foot))
+            out[s['who']].append((self.m[f's{i}'], a + foot, True, f's{i}'))
             if s['do'] in CARRY:
-                out[s['who']].append((self.m[f'e{i}'], spot(s['to'], '') + foot))
+                out[s['who']].append((self.m[f'e{i}'], spot(s['to'], '') + foot, True, f'e{i}'))
             elif self.m[f'e{i}'] - self.m[f's{i}'] > .1:
-                out[s['who']].append((self.m[f'e{i}'], a + foot))
+                out[s['who']].append((self.m[f'e{i}'], a + foot, True, f'e{i}'))
         for r in self.q.get('runs', []):
-            if r.get('who') not in self.people:
-                raise Bad(f'runs: "{r.get("who")}" is not in people')
-            t0, t1 = self.when(r['start'], 'runs'), self.when(r['end'], 'runs')
-            if t1 - t0 < .3:
-                raise Bad(f'runs: {r["who"]} has no time to run between {r["start"]} and {r["end"]}')
-            out[r['who']] += [(t0, spot(r['from'], 'run')), (t1, spot(r['to'], 'run'))]
+            try:
+                if r.get('who') not in self.people:
+                    raise Bad(f'runs: "{r.get("who")}" is not in people')
+                t0, t1 = self.when(r['start'], 'runs'), self.when(r['end'], 'runs')
+                a, b = spot(r['from'], 'runs, "from"'), spot(r['to'], 'runs, "to"')
+            except Bad as e:
+                bad.append(str(e))
+                continue
+            out[r['who']] += [(max(0.0, min(t0, t1 - .3)), a, False, r['start']), (max(t1, .3), b, False, r['end'])]
+        for what, names in (('guards', ('who', 'of')), ('free', ('who',))):
+            for g in self.q.get(what, []):
+                bad += [f'{what}: "{g.get(n)}" is not in people' for n in names if g.get(n) not in self.people]
+                try:
+                    self.when(g['at'], what)
+                except Bad as e:
+                    bad.append(str(e))
+        if bad:
+            raise Bad('; '.join(dict.fromkeys(bad)))
         return out
+
+    @staticmethod
+    def settle(points):
+        """A plan that legs can keep. Where he meets the ball stays as it is; a described run starts earlier, or nearer, or it is left out.
+        Returns the points, how much of the runs had to change [(point before, seconds, metres, next point)], and where only the clock can help [(point, next point, missing seconds)]."""
+        far = lambda a, b: float(np.hypot(*(a - b)))
+        keep = []
+        for p in sorted(points, key=lambda p: (p[0], not p[2])):
+            if keep and p[0] - keep[-1][0] < .12:    # two things at one moment: the ball decides, otherwise what came first
+                if p[2] and not keep[-1][2]:
+                    keep[-1] = p
+                continue
+            keep.append(p)
+        changed, i = [], 0
+        while i < len(keep):
+            t, p, firm, name = keep[i]
+            before, after = keep[i - 1] if i else None, keep[i + 1] if i + 1 < len(keep) else None
+            fits = lambda t, p: (not before or far(p, before[1]) <= RUN * (t - before[0]) + 1e-6) and (not after or far(p, after[1]) <= RUN * (after[0] - t) + 1e-6)
+            if firm or fits(t, p):
+                i += 1
+                continue
+            best = None
+            first, last = before[0] + .12 if before else 0.0, after[0] - .12 if after else t + 3
+            for t2 in sorted({t, *np.linspace(first, max(first, last), 50)}, key=lambda x: abs(x - t)):
+                for near in (after, before):
+                    for part in np.linspace(0, 1, 26) if near else ():
+                        q = p + (near[1] - p) * part
+                        cost = abs(t2 - t) + far(p, q) / 7
+                        if best and cost >= best[0]:
+                            break
+                        if fits(t2, q):
+                            best = (cost, t2, q)
+                            break
+            if best:
+                changed.append((keep[i], best[1] - t, far(p, best[2]), after or before))
+                keep[i] = (float(best[1]), best[2], False, name)
+                i += 1
+            else:
+                changed.append((keep[i], 9.0, 99.0, after or before))
+                del keep[i]
+        late = [(a, b, far(a[1], b[1]) / RUN - (b[0] - a[0])) for a, b in zip(keep, keep[1:]) if a[2] and b[2]]
+        return keep, changed, [x for x in late if x[2] > .02]
+
+    def give_time(self, t0, t1, need):
+        """More time between two moments: a slower pass, then somebody who keeps the ball a little longer. False when there is nobody who could."""
+        n, m = len(self.steps), self.m
+        fly = [j for j in range(1, n) if self.steps[j - 1]['do'] not in CARRY and m[f'e{j}'] >= t0 - .01 and m[f's{j + 1}'] <= t1 + .01]
+        hold = [j for j in range(1, n) if self.patient(j) and m[f's{j}'] >= t0 - .01 and m[f'e{j}'] <= t1 + .01]
+        for slower, longer in ((.35, .9), (.8, 2.4)):
+            for j in fly:
+                x = min(need, max(0, (m[f's{j + 1}'] - m[f'e{j}'] - self.drag.get(j, 0)) * slower - self.drag.get(j, 0)))
+                self.drag[j] = self.drag.get(j, 0) + x
+                need -= x
+            for j in hold:
+                x = min(need, max(0, longer - self.slow.get(j, 0)))
+                self.slow[j] = self.slow.get(j, 0) + x
+                need -= x
+            if need <= .02:
+                return True
+        for j in range(1, n) if self.gentle else ():     # nothing else helps: even a first touch may take a moment
+            if m[f's{j}'] >= t0 - .01 and m[f'e{j}'] <= t1 + .01:
+                x = min(need, max(0, 2.4 - self.slow.get(j, 0)))
+                self.slow[j] = self.slow.get(j, 0) + x
+                need -= x
+        return need <= .02
+
+    def meet(self):
+        """The clock and the described people together: {id: points} that everybody can run."""
+        for _ in range(12):
+            self.clock()
+            want = {i: self.settle(p) for i, p in self.anchors().items() if p}
+            late = [(i, *x) for i, w in want.items() for x in w[2]]
+            if not late:
+                break
+            for i, a, b, need in late:
+                if not self.give_time(a[0], b[0], need + .05):
+                    raise Bad(f'{i} is at {np.round(a[1]).astype(int).tolist()} at moment {a[3]} and has to be at {np.round(b[1]).astype(int).tolist()} at {b[3]}: {np.hypot(*(a[1] - b[1])):.0f} m in {b[0] - a[0]:.1f} seconds, and a footballer runs 8 m in a second. Put these places nearer together, or add what happens in between')
+        else:
+            raise Bad('the people of this move have no time for what they do. Put the places nearer together')
+        bad = []
+        for i, (_, changed, _) in want.items():
+            for p, seconds, metres, to in changed:
+                if self.gentle or (abs(seconds) <= SMALL[0] and metres <= SMALL[1]):
+                    continue
+                d, t = np.hypot(*(p[1] - to[1])), abs(to[0] - p[0])
+                bad.append(f'runs: {i} would have to run {d:.0f} m between {p[3]} and {to[3]}, and that is only {t:.1f} seconds; a footballer runs 8 m in a second. Let him start {max(.1, d / RUN - t):.1f} seconds earlier, or at most {RUN * t:.0f} m away from where he arrives')
+        if bad:
+            raise Bad('; '.join(dict.fromkeys(bad)))
+        return {i: w[0] for i, w in want.items()}
 
     def guards(self, path):
         """Defenders who are described by how they stand to an attacker."""
@@ -191,7 +319,7 @@ class Move:
             if d is None:
                 raise Bad('guards: "side" is one of: goal side, behind, left, right, in front')
             gap = float(np.clip(g.get('gap', 1.5), .7, 15))
-            out.setdefault(who, []).append((t, p + d / max(np.hypot(*d), 1e-6) * gap))
+            out.setdefault(who, []).append((t, p + d / max(np.hypot(*d), 1e-6) * gap, False, g['at']))
         return out
 
     def slots(self):
@@ -237,7 +365,7 @@ class Move:
         inside = (self.t >= ts[0]) & (self.t <= ts[-1])
         out[inside] = np.stack([np.interp(self.t[inside], ts, xy[:, c]) for c in (0, 1)], 1)
         out = gaussian_filter1d(out, HZ * .22, axis=0, mode='nearest')
-        for t, q in keep:                            # rounding the corners moved him a little: put him back where he meets the ball
+        for t, q, *_ in keep:                        # rounding the corners moved him a little: put him back where he meets the ball
             out += np.outer(np.exp(-((self.t - t) / .3) ** 2), q - out[k(t)])
         return out
 
@@ -318,7 +446,7 @@ class Move:
         """When a pass leaves, the receiver may not stand behind the defence, or everybody would shout offside."""
         defenders = [i for i in path if self.people[i]['team'] == 'def' and self.role[i] != 'GK']
         for i, s in enumerate(self.steps[:-1], 1):
-            if s['do'] not in PASS or s['do'] in ('corner', 'throw-in', 'rebound', 'tackle'):
+            if s['do'] not in PASS or s['do'] in ('corner', 'throw-in', *LOOSE):
                 continue
             to = self.steps[i]['who']
             k = min(len(self.t) - 1, int(self.m[f'e{i}'] * HZ))
@@ -346,44 +474,66 @@ class Move:
     def build(self):
         self.shape = Shape()
         self.slots()
-        for _ in range(25):
-            self.clock()
+        for turn in range(25):
+            fixed = self.meet()
             base = {i: self.natural(i) for i in self.people}
-            fixed = self.anchors()
             path = {i: self.bend(base[i], fixed.get(i)) for i in base}
             for i, pts in self.guards(path).items():
-                path[i] = self.bend(base[i], pts + fixed.get(i, []))
+                fixed[i] = self.settle(pts + fixed.get(i, []))[0]
+                path[i] = self.bend(base[i], fixed[i])
             for i in path:
                 if self.role[i] == 'GK' and self.people[i]['team'] == 'def' and not fixed.get(i):
                     path[i] = self.keeper(base[i])
             path = self.after(self.onside(self.spread(path)))
-            fast = self.too_fast(path)
+            fast = self.too_fast(path, fixed)
             if not fast:
                 break
-            for i in fast:
+            for i, _, _ in fast:
                 self.slow[i] = self.slow.get(i, 0) + .15
         else:
-            raise Bad(f'somebody would have to run faster than a footballer can, around step {fast}. Check the places of that step, the runs and the guards')
+            raise Bad('; '.join(f'{who} would have to run faster than a footballer can around moment {self.near(t)}. Put his places nearer together, or let him start earlier' for _, who, t in fast))
         return self.scene(path)
+
+    def near(self, t):
+        return min(self.m, key=lambda n: abs(self.m[n] - t))
 
     def patient(self, n):
         s = self.steps[n - 1]
-        return s['do'] in CARRY or (s['do'] in PASS and not s.get('first_time') and s['do'] not in ('flick', 'header pass', 'rebound', 'tackle'))
+        return s['do'] in CARRY or (s['do'] in PASS and not s.get('first_time') and s['do'] not in ('flick', 'header pass', *LOOSE))
 
-    def too_fast(self, path):
-        """The steps where a described person is too fast. The man with the ball waits a little longer there."""
-        out, n = set(), len(self.steps)
+    @staticmethod
+    def speed(p):
+        return np.hypot(*np.gradient(gaussian_filter1d(p, HZ * .1, axis=0, mode='nearest'), 1 / HZ, axis=0).T)
+
+    def too_fast(self, path, fixed):
+        """The steps where a described person is still too fast: [(step, who, time)]. The man with the ball waits a little longer there."""
+        out, n, end = {}, len(self.steps), int(self.m['goal'] * HZ)
         for i, p in path.items():
-            v = np.hypot(*np.gradient(gaussian_filter1d(p, HZ * .1, axis=0, mode='nearest'), 1 / HZ, axis=0).T)
-            v = v[:int(self.m['goal'] * HZ)]
-            k = int(np.argmax(v))
-            if v[k] <= TOP:
+            v = self.speed(p)[:end]
+            if v.max() <= TOP:
                 continue
             if self.people[i].get('extra'):          # an extra simply runs slower
                 path[i][:] = self.jog(p)
                 continue
+            path[i][:] = self.calm(p, fixed.get(i) or [])
+            v = self.speed(path[i])[:end]
+            k = int(np.argmax(v))
+            if v[k] <= PEAK:
+                continue
             now = [j for j in range(1, n) if self.patient(j)]
-            out.add(max([j for j in now if self.m[f's{j}'] <= self.t[k] + .05], default=now[0] if now else 1))
+            step = max([j for j in now if self.m[f's{j}'] <= self.t[k] + .05], default=now[0] if now else 1)
+            out.setdefault((step, i), self.t[k])
+        return [(step, i, t) for (step, i), t in out.items()]
+
+    def calm(self, p, points, top=8.3):
+        """Before the first and after the last described moment nobody has to hurry: he keeps to a normal speed, and is still exactly there when it counts."""
+        out, step = p.copy(), top / HZ
+        first, last = (int(points[0][0] * HZ), int(points[-1][0] * HZ)) if points else (0, 0)
+        move = lambda a, b: a + (b - a) * min(1, step / max(np.hypot(*(b - a)), 1e-9))
+        for k in range(min(last, len(p) - 1) + 1, len(p)):
+            out[k] = move(out[k - 1], p[k])
+        for k in range(min(first, len(p) - 1) - 1, -1, -1):
+            out[k] = move(out[k + 1], p[k])
         return out
 
     def jog(self, p, top=7.6):
