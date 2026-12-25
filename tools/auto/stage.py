@@ -365,7 +365,7 @@ class Stage:
             self.mark_line(k)
         self.join()
         out = dict(head, lines=[{k: x[k] for k in ('text', 'say') if x.get(k)} for x in self.lines], moments={}, scene=self.scene, acts=self.acts,
-                   drop=dict(before=self.g, m=self.at('goal'), after=.4, hold=self.hold(), goal=True), cta=dict(text='Follow for the next play', **{'from': 'end-1.6'}))
+                   drop=dict(before=self.g, m=self.at('goal'), after=.4, hold=self.hold(), goal=True), cta=dict(text='Follow for the next ' + ('goal' if head.get('kind') == 'match' else 'play'), **{'from': 'end-1.6'}))
         tl = speak.pretend(out)
         self.film(tl)
         clean = lambda rows, drop: [{k: v for k, v in r.items() if k not in drop} for r in rows]

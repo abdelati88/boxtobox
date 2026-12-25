@@ -18,7 +18,7 @@ ANSWER (unused fields, which are null, are left out here to save space)
 "runs":[{"who":"white","from":[20,25],"to":[10.4,5.5],"start":"s1","end":"s3"}],"guards":[],"free":[],
 "slug":"over-the-top","title":"Five at the back? Go over them","why":"يونايتد نزّل مدافع خامس، وبعد 4 دقايق أرسنال لعبها من فوقهم كلهم.","lesson":"When a team defends deep with five, the space is above and behind them.","hashtags":["#arsenal","#rightback"],"goal_after":6,
 "lines":[
-{"text":"Man United put five at the back. It lasted four minutes.","say":"Man United put five at the back. It lasted four minutes.","from":"start","to":"s1","sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
+{"text":"Man United put five at the back. Four minutes later, Arsenal score.","from":"start","to":"s1","sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
 {"text":"17 passes in this move. Watch the last two.","say":"Seventeen passes in this move. Watch the last two.","from":"s1","to":"s1+0.6","sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
 {"text":"Guimarães has the ball at the edge of the box.","say":"Gimaraesh has the ball at the edge of the box.","from":"s1+0.6","to":"e1","sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
 {"text":"And the right back, Ben White, is already running.","from":"e1","to":"e2","sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"}]},
