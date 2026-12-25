@@ -310,8 +310,8 @@ class Talk(unittest.TestCase):
         self.assertEqual(again.waiting()['id'], self.ids[0])
 
     def test_update_needs_his_button(self):
-        old, done = (update.news, update.install), []
-        update.news, update.install = lambda: ('abc1234def56', 'حلقات ماتشات'), lambda v: done.append(v) or True
+        old, done = (update.news, update.install, update.fetch), []
+        update.news, update.install, update.fetch = lambda: ('abc1234def56', 'حلقات ماتشات'), lambda v: done.append(v) or True, lambda: True
         try:
             self.assertTrue(self.f.offer_update())
             text, buttons = self.line.sent[-1]
@@ -320,13 +320,19 @@ class Talk(unittest.TestCase):
             self.assertFalse(self.f.offer_update())  # asked once is enough
             self.press('up:later')
             self.assertEqual((done, self.f.restart), ([], False))
+            self.f.maker = type('P', (), dict(poll=lambda s: None))()
+            self.press('up:abc1234def56')            # not while an episode is being written
+            self.assertEqual((done, self.f.restart), ([], False))
+            self.f.maker = None
+            self.press('up:999999999999')            # the button of an older message: he gets the newest one instead
+            self.assertEqual((done, self.line.sent[-1][1]), ([], ['up:abc1234def56', 'up:later']))
             self.press('up:abc1234def56')
             self.assertEqual((done, self.f.restart), (['abc1234def56'], True))
             self.press('up:' + update.git('rev-parse', 'HEAD').stdout.strip()[:12])      # pressed again after it was installed
             self.assertEqual(len(done), 1)
             self.assertIn('بالفعل', self.line.sent[-1][0])
         finally:
-            update.news, update.install = old
+            update.news, update.install, update.fetch = old
 
     # ---- episodes that the Mac writes by itself
     def wrote(self, asked=False, **result):
@@ -357,6 +363,24 @@ class Talk(unittest.TestCase):
             self.assertLess(len(self.line.sent[-1][0]), 4096)
         else:
             self.assertEqual(self.f.morning()['id'], i)
+
+    def test_a_newer_match_goes_before_an_older_one(self):
+        day = lambda back: (datetime.date.today() - datetime.timedelta(days=back)).isoformat()
+        old, new = self.match_file('match-1219-mancity-hull-haaland76', day(3)), 'match-1226-newcastle-mancity-haaland30'
+        self.f.packs = worker.episodes()
+        self.ev('sent', id=old)
+        self.assertEqual(self.f.morning()['id'], old)
+        self.match_file(new, day(1))
+        self.f.packs = worker.episodes()
+        self.assertEqual(self.f.morning()['id'], new)                                  # it was written at night, so n8n sends it at nine
+        self.ev('sent', id=new)
+        self.assertEqual((self.f.waiting()['id'], self.f.job(old)['status']), (new, 'later'))
+        self.ev('video', file_id='a')
+        self.built(status='retake', lines=[2], unclear=[])
+        third = self.match_file('match-1227-arsenal-chelsea-saka12', day(0))
+        self.wrote(kind='match', id=third)
+        self.assertEqual(self.f.waiting()['id'], new)                                  # he has recorded most of this one, so it stays
+        self.assertEqual(self.f.morning()['id'], new)
 
     def test_an_old_match_goes_last(self):
         i = self.match_file(day=(datetime.date.today() - datetime.timedelta(days=30)).isoformat())
