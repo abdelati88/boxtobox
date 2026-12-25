@@ -7,6 +7,9 @@ from common import BPM, FPS
 from timeline import when
 
 MATCH_KEYS, CAM = ('m0', 'm1'), 5
+# The two pictures we make, a Short and the long video: size, where the camera points, and where a marked player may stand. Board.tsx knows the same numbers.
+TALL = dict(w=1080, h=1920, cx=540, cy=1130, seen=(45, 1035, 700, 1470))
+WIDE = dict(w=1920, h=1080, cx=960, cy=590, seen=(30, 1890, 110, 930))
 
 
 def _moment(pack, m):
@@ -65,7 +68,7 @@ def _along(track, scene, m):
     return np.stack([np.interp(x, np.arange(len(a)), a[:, c]) for c in (0, 1)], 1)
 
 
-def project(cam, u, w, z=0.0):
+def project(cam, u, w, z=0.0, view=TALL):
     """Where a point of the pitch lands on the screen (the same maths as in Board.tsx)."""
     e, a, dist = np.radians(cam[3]), np.radians(cam[4]), cam[2]
     eye = np.array([cam[0] + dist * np.cos(e) * np.sin(a), cam[1] + dist * np.cos(e) * np.cos(a), dist * np.sin(e)])
@@ -73,53 +76,65 @@ def project(cam, u, w, z=0.0):
     r, up = np.array([np.cos(a), -np.sin(a), 0]), np.array([-np.sin(e) * np.sin(a), -np.sin(e) * np.cos(a), np.cos(e)])
     d = np.array([u, w, z]) - eye
     k = 2020 / max(1, d @ f)
-    return 540 + d @ r * k, 1130 - d @ up * k, k
+    return view['cx'] + d @ r * k, view['cy'] - d @ up * k, k
 
 
 def out_of_picture(q):
     """Marked players that would be cut off or hidden behind his face. Returns [(item, who, second)]."""
-    tracks, bad = {p['id']: p['p'] for p in q['scene']['players']}, []
+    view, bad = WIDE if q['wide'] else TALL, []
+    l, r, top, low = view['seen']
+    tracks = [{p['id']: p['p'] for p in m['scene']['players']} for m in q['sets']]
     for s in q['show']:
+        if s['k'] in ('card', 'list', 'poster', 'me'):
+            continue
         for who in {s.get('who'), s.get('a'), s.get('b')} - {None, 'ball'}:
             for f in (.2, .5, .8):
                 t = min(s['from'] + f * (min(s['to'], q['dur']) - s['from']), q['dur'] - .05)
                 i = int(t * FPS)
-                x, y, _ = project(q['cam'][i], *at(tracks[who], q['scene'], q['match'][i])[:2])
-                if not (45 < x < 1035 and 700 < y < 1470):
+                k = q['set'][i] if q['set'] else 0
+                x, y, _ = project(q['cam'][i], *at(tracks[k][who], q['sets'][k]['scene'], q['match'][i])[:2], view=view)
+                if not (l < x < r and top < y < low):
                     bad.append((s['k'], who, round(t, 1), int(x), int(y)))
                     break
     return bad
 
 
 def props(pack, tl, face=None, audio=None):
-    n = int(round(tl['dur'] * FPS))
+    """pack['sets'] holds several moves when the long video cuts between them; a shot says which one it shows (`set`). A Short is one move."""
+    sets, n = pack.get('sets') or [pack], int(round(tl['dur'] * FPS))
     t = np.arange(n) / FPS
     begins = [when(tl, s['from']) for s in pack['shots']] + [tl['dur']]
-    match, cam, speed = np.zeros(n), np.zeros((n, CAM)), []
+    match, cam, speed, which = np.zeros(n), np.zeros((n, CAM)), [], np.zeros(n, int)
     for s, a, b in zip(pack['shots'], begins, begins[1:]):
         k = (t >= a - 1e-6) & (t < b - 1e-6) if b < tl['dur'] else t >= a - 1e-6
         x = _rising([when(tl, e, b) for e, _ in s['play']], 'play')
         y = [_moment(pack, m) for _, m in s['play']]
         match[k] = PchipInterpolator(x, y, extrapolate=False)(np.clip(t[k], x[0], x[-1])) if len(x) > 1 else y[0]
         speed.append(max((abs(q - p) / (d - c) for p, q, c, d in zip(y, y[1:], x, x[1:])), default=0))
-        cam[k] = _camera(s, tl, b, t[k], match[k], pack['scene'])
+        cam[k] = _camera(s, tl, b, t[k], match[k], sets[s.get('set', 0)]['scene'])
+        which[k] = s.get('set', 0)
     show = []
     for item in pack['show']:
         q = dict(item)
         q['from'] = when(tl, item.get('from', 'start'))
         nxt = next((b for b in begins[1:] if b > q['from'] + .02), tl['dur'])
         q['to'] = when(tl, item.get('to', 'next'), nxt)
+        if 'items' in q:
+            q['items'] = [dict(text=x['text'], at=round(when(tl, x['at']), 3)) for x in q['items']]
         for key in MATCH_KEYS:
             if key in q:
                 q[key] = _moment(pack, q[key])
         if q['to'] - q['from'] < .25:
             q['to'] = q['from'] + .25
         show.append({k: round(v, 3) if isinstance(v, float) else v for k, v in q.items()})
-    drop = pack['drop']
-    ball_at_goal = float(at(pack['scene']['ball'], pack['scene'], _moment(pack, drop['m']))[0]) if drop.get('goal') else 0.0
-    cta = pack.get('cta')
-    out = dict(frames=n, dur=tl['dur'], bpm=BPM, drop=tl['drop'], goal=bool(drop.get('goal')), goalAt=round(ball_at_goal, 2), words=tl['words'], face=face, audio=audio,
-               scene=pack['scene'], kits=pack['kits'], match=np.round(match, 4).tolist(), cam=np.round(cam, 3).tolist(), cuts=[round(b, 3) for b in begins[1:-1]], show=show,
-               acts=[dict(a, m=_moment(pack, a['m'])) for a in pack.get('acts', [])], score=pack.get('score'), credit=pack['credit'],
+    drop, cta = pack.get('drop') or {}, pack.get('cta')
+
+    def move(q):
+        goal = q.get('goal_at', drop.get('m') if drop.get('goal') else None)
+        goal = _moment(pack, goal) if goal is not None else None
+        return dict(scene=q['scene'], kits=q['kits'], acts=[dict(a, m=_moment(pack, a['m'])) for a in q.get('acts', [])], score=q.get('score'), goalM=goal if goal is not None else 1e6,
+                    goalAt=round(float(at(q['scene']['ball'], q['scene'], goal)[0]), 2) if goal is not None else 0.0)
+    out = dict(frames=n, dur=tl['dur'], bpm=BPM, drop=tl['drop'], goal=bool(drop.get('goal')), words=tl['words'], face=face, audio=audio, wide=bool(pack.get('wide')), tag=pack.get('tag'),
+               sets=[move(q) for q in sets], set=which.tolist() if len(sets) > 1 else None, match=np.round(match, 4).tolist(), cam=np.round(cam, 3).tolist(), cuts=[round(b, 3) for b in begins[1:-1]], show=show, credit=pack['credit'],
                cta=dict(text=cta['text'], **{'from': when(tl, cta['from'])}) if cta else None)
     return out, dict(fastest=round(max(speed), 2), out_of_picture=out_of_picture(out))

@@ -16,22 +16,24 @@ import sys
 import threading
 import time
 import traceback
-import zoneinfo
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bot
+from analysts import Analysts
 import update
 import voice
 from common import ROOT, Stop, load, save
+from weekly import Weekly
 
 JOBS, OUT = os.path.join(ROOT, 'jobs'), os.path.join(ROOT, 'out')
 MADE = os.path.join(JOBS, 'made')                    # episodes that this Mac made by itself (tools/auto/supply.py)
 WAIT = 20                                            # seconds between two looks at n8n
-CAIRO = zoneinfo.ZoneInfo('Africa/Cairo')
+CAIRO = bot.CAIRO
 MAX_TRIES = 2
 FRESH = 6                                            # days that a match episode goes before the plays
 LOOK = 2 * 3600                                      # how often the Mac looks for a new match
 ID = re.compile(r'^[a-z0-9-]{3,60}$')
+SHORT = ('match', 'play')                            # the other kinds are `week`, the long video, and `part`, one of its recordings
 
 
 def path_of(i):
@@ -58,6 +60,8 @@ def episodes():
 
     def place(kv):
         i, p = kv
+        if p['kind'] not in SHORT:
+            return (3, 0, i)
         if p['kind'] == 'match':
             old = (today - datetime.date.fromisoformat(p['day'])).days if p.get('day') else 0
             return (0 if old <= FRESH else 2, old, i)
@@ -74,15 +78,27 @@ def tail(path, n=40):
 
 
 def check_pack(p):
-    if not ID.match(p['id']) or p['kind'] not in ('match', 'play'):
+    if not ID.match(p['id']) or p['kind'] not in (*SHORT, 'week', 'part'):
         raise ValueError('bad id or kind')
+    if p['kind'] == 'week':
+        if not (len(p['parts']) == len(p['names']) == len(p['chapters']) >= 3 and all(ID.match(i) for i in p['parts'])):
+            raise ValueError('bad parts')
+        for k in ('title', 'why', 'theme', 'thumb', 'description', 'hashtags', 'looks', 'day'):
+            p[k]
+        return
+    if p['kind'] == 'part':
+        if not 3 <= len(p['lines']) <= 22:
+            raise ValueError('bad lines')
+        for k in ('week', 'title', 'sets', 'shots', 'show', 'credit', 'drop', 'pace'):
+            p[k]
+        return
     if not 3 <= len(p['lines']) <= 14 or not all(x['text'].strip() for x in p['lines']):
         raise ValueError('bad lines')
     for k in ('title', 'why', 'description', 'hashtags', 'drop', 'scene', 'shots', 'show', 'kits', 'credit'):
         p[k]
 
 
-class Factory:
+class Factory(Analysts, Weekly):
     """The state of every episode, saved after each change."""
 
     def __init__(self, line, home=JOBS):
@@ -90,7 +106,7 @@ class Factory:
         self.file = os.path.join(home, 'state.json')
         self.s = load(self.file) if os.path.exists(self.file) else dict(seen=0, jobs={})
         self.packs, self.fails, self.restart = episodes(), {}, False
-        self.maker, self.asked = None, False         # the program that writes a new episode in the background
+        self.maker, self.asked, self.making = None, False, ''              # the program that writes a new episode in the background
         self.reader, self.voiced = None, {}          # the program that reads a script aloud, and how often it tried each script
         self.painter = None                          # the program that draws a sheet of small pictures of an episode
 
@@ -100,20 +116,31 @@ class Factory:
     def job(self, i):
         return self.s['jobs'].get(i)
 
+    def shorts(self):
+        """The jobs without the long video and its parts."""
+        return [j for j in self.s['jobs'].values() if j['id'] in self.packs and self.packs[j['id']]['kind'] in SHORT]
+
+    def out(self):
+        return OUT
+
+    def path_of(self, i):
+        return path_of(i)
+
     def current(self):
         """The one episode that is waiting for his recording or his decision."""
-        live = [j for j in self.s['jobs'].values() if j['status'] in ('sent', 'retake', 'recorded', 'built', 'review') and j['id'] in self.packs]
+        live = [j for j in self.shorts() if j['status'] in ('sent', 'retake', 'recorded', 'built', 'review')]
         return max(live, key=lambda j: j['touched'], default=None)
 
     def waiting(self):
         """The newest episode that he has not recorded yet, or not completely."""
-        return max((j for j in self.s['jobs'].values() if j['status'] in ('sent', 'retake') and j['id'] in self.packs), key=lambda j: j['touched'], default=None)
+        return max((j for j in self.shorts() if j['status'] in ('sent', 'retake')), key=lambda j: j['touched'], default=None)
 
     def upcoming(self, without=()):
         """The next episode that he has not seen. Skipped ones come back at the end."""
         done = {i for i, j in self.s['jobs'].items() if j['status'] != 'later'}
-        fresh = [p for i, p in self.packs.items() if i not in self.s['jobs'] and i not in without]
-        later = [p for i, p in self.packs.items() if i in self.s['jobs'] and i not in done and i not in without]
+        mine = {i: p for i, p in self.packs.items() if p['kind'] in SHORT and i not in without}
+        fresh = [p for i, p in mine.items() if i not in self.s['jobs']]
+        later = [p for i, p in mine.items() if i in self.s['jobs'] and i not in done]
         return (fresh + sorted(later, key=lambda p: self.s['jobs'][p['id']]['touched']) or [None])[0]
 
     def move(self, i, status, **more):
@@ -175,7 +202,7 @@ class Factory:
             update.fetch()
             if not self.offer_update(asked=True):
                 self.line.say('عندك آخر نسخة ✓')
-        else:
+        elif not self.analysts_said(e['text']) and not self.week_said(e['text']):
             self.line.say(bot.HELP)
 
     def offer(self, pack, again=False):
@@ -199,6 +226,8 @@ class Factory:
             self.line.say('الزرار ده بتاع نسخة قديمة. استخدم آخر رسالة.')
             return
         pack = self.packs[i]
+        if pack['kind'] == 'week':
+            return self.week_button(what, j, pack) if j else None
         if what == 'next':
             if j and j['status'] not in ('sent', 'retake'):
                 return
@@ -221,7 +250,7 @@ class Factory:
             self.publish(j, pack, 'public' if what == 'pub' else 'private')
 
     def on_video(self, e):
-        j = self.waiting() or (self.current() if self.current() and self.current()['status'] == 'review' else None)
+        j = self.waiting() or next(iter(self.open_parts(self.week())), None) or (self.current() if self.current() and self.current()['status'] == 'review' else None)
         if not j:
             self.line.say('مفيش حلقة مستنية تسجيل دلوقتي. اكتب "جديد" الأول، وأنا أبعتلك السكريبت.')
             return
@@ -244,7 +273,7 @@ class Factory:
     # ---- new episodes, written on this Mac
     def make(self, *what, asked=False):
         """Starts the writer in the background. The bot keeps answering meanwhile."""
-        if self.maker:
+        if self.maker and not (asked and what[0] != 'week' and self.pause_week()):
             return False
         os.makedirs(MADE, exist_ok=True)
         with contextlib.suppress(FileNotFoundError):
@@ -252,8 +281,8 @@ class Factory:
         left = sum(1 for i, p in self.packs.items() if i not in self.s['jobs'] and p['kind'] == 'play')
         awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []
         with open(os.path.join(MADE, 'maker.log'), 'a', encoding='utf-8') as log:
-            self.maker = subprocess.Popen([*awake, sys.executable, '-u', os.path.join(ROOT, 'tools', 'auto', 'supply.py'), *what, '--left', str(left), '--used', ','.join(i for i in self.s['jobs'] if i.startswith('match-'))], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
-        self.asked, self.s['made_at'] = asked, time.time()
+            self.maker = subprocess.Popen([*awake, sys.executable, '-u', os.path.join(ROOT, 'tools', 'auto', 'supply.py'), *what, '--left', str(left), '--used', ','.join(i for i in self.s['jobs'] if i.startswith('match-'))], stdout=log, stderr=log, stdin=subprocess.DEVNULL, start_new_session=True)
+        self.asked, self.making, self.s['made_at'] = asked, what[0], time.time()
         self.keep()
         return True
 
@@ -290,7 +319,7 @@ class Factory:
         sys.path.insert(1, os.path.join(ROOT, 'tools', 'auto'))
         import brain
         return dict(version=update.git('log', '-1', '--format=%h %cd %s').stdout.strip(), python=sys.version.split()[0], ai=brain.installed(), youtube=dict(key=has('youtube_client.json'), linked=has('youtube_token.json')),
-                    writing=bool(self.maker), last=load(last) if os.path.exists(last) else None, jobs={i: j['status'] for i, j in self.s['jobs'].items()}, ready=[i for i in self.packs if i not in self.s['jobs']],
+                    writing=bool(self.maker), last=load(last) if os.path.exists(last) else None, jobs={i: j['status'] for i, j in self.s['jobs'].items()}, ready=[i for i, p in self.packs.items() if i not in self.s['jobs'] and p['kind'] in SHORT], analysts=self.analysts_health(), week=self.week_state(),
                     maker_log=tail(os.path.join(MADE, 'maker.log')), voice_log=tail(os.path.join(voice.FOLDER, 'voice.log'), 8), log=tail(os.path.expanduser('~/Library/Logs/box-to-box.log')))
 
     def look_for_new(self):
@@ -301,11 +330,20 @@ class Factory:
                 self.made()
         elif datetime.datetime.now(CAIRO).hour >= 6 and time.time() - self.s.get('made_at', 0) > LOOK:
             self.make('auto')
+        elif (self.week_due() or self.s.get('week_wanted') == self.week_id(datetime.datetime.now(CAIRO).date())) and time.time() - self.s.get('week_at', 0) > LOOK:
+            self.s['week_at'] = time.time()          # after the episode of the day, never instead of it
+            self.make('week')
 
     def made(self):
         path, asked = os.path.join(MADE, 'last.json'), self.asked
         r = load(path) if os.path.exists(path) else dict(error='crash')
         self.packs = episodes()
+        if r.get('kind') == 'ideas':
+            return self.show_ideas(fresh=True) if asked else None
+        if r.get('kind') == 'week':
+            if r.get('id'):
+                self.s.pop('week_wanted', None)
+            return self.week_written(r, asked)
         pack = self.packs.get(r.get('id'))
         if pack:
             now = self.waiting()
@@ -331,8 +369,9 @@ class Factory:
                 print('voice message:', str(e)[:300], flush=True)
         if busy:
             return
-        next_one = self.upcoming()
-        todo = [p for p in (j and self.packs[j['id']], next_one) if p and not voice.ready(p) and self.voiced.get(p['id'], 0) < 3]
+        self.week_voice()
+        parts = [self.packs[p['id']] for p in (self.parts(self.week()) if self.week() else []) if p['status'] != 'dropped']
+        todo = [p for p in (j and self.packs[j['id']], *parts, self.upcoming()) if p and not voice.ready(p) and self.voiced.get(p['id'], 0) < 3]
         if todo:
             i = todo[0]['id']
             self.voiced[i] = self.voiced.get(i, 0) + 1
@@ -355,7 +394,7 @@ class Factory:
             return self.line.say('ماشي. اكتب "تحديث" في أي وقت.')
         if update.has(version):                      # he pressed the button twice
             return self.line.say('التحديث ده متركّب بالفعل ✓')
-        if self.maker and self.maker.poll() is None:                    # a restart would throw away what it has written
+        if self.maker and self.maker.poll() is None and not self.pause_week():                    # a restart would throw away what it has written
             return self.line.say('⏳ بكتب حلقة دلوقتي. أول ما توصلك، دوس "ركّبه" تاني.')
         update.fetch()
         new = update.news()
@@ -391,11 +430,17 @@ class Factory:
         with self.lock:
             j = self.job(i)
             self.move(i, 'recorded', videos=j['videos'] + [os.path.basename(path)], tries=0)
+            if self.packs[i]['kind'] == 'part':
+                self.part_recorded(i)
 
     def report(self):
         names = dict(sent='مستنية تسجيلك', retake='محتاجة تسجيل قصير كمان', recorded='بتتعمل دلوقتي', built='في الطريق ليك', review='مستنية موافقتك', approved='جاهزة للنشر', published='اتنشرت')
-        rows = [f'• {self.packs[j["id"]]["title"]}: {names[j["status"]]}' for j in sorted(self.s['jobs'].values(), key=lambda j: -j['touched']) if j['status'] in names and j['id'] in self.packs][:6]
-        left = sum(1 for i in self.packs if i not in self.s['jobs'])
+        rows = [f'• {self.packs[j["id"]]["title"]}: {names[j["status"]]}' for j in sorted(self.shorts(), key=lambda j: -j['touched']) if j['status'] in names][:6]
+        w = self.week()
+        if w:
+            done = sum(p['status'] == 'done' for p in self.parts(w))
+            rows.append(f'🎬 الفيديو الطويل، {self.packs[w["id"]]["title"]}: ' + (f'{done} من {len(self.parts(w))} أجزاء جاهزين' if w['status'] == 'sent' else names[w['status']]))
+        left = sum(1 for i, p in self.packs.items() if i not in self.s['jobs'] and p['kind'] in SHORT)
         return '\n'.join(rows or ['لسه مفيش حلقات بدأت.']) + f'\n\nحلقات جاهزة لسه مشفتهاش: {left}'
 
     # ---- building
@@ -422,14 +467,14 @@ class Factory:
             return True
         todo = [j for j in self.s['jobs'].values() if j['status'] == 'recorded' and j['id'] in self.packs]
         if not todo:
-            return False
+            return self.join_week()
         j = min(todo, key=lambda j: j['touched'])
         pack, folder = self.packs[j['id']], os.path.join(self.home, j['id'])
         videos = [os.path.join(folder, v) for v in j['videos']]
         result = os.path.join(folder, 'result.json')
         if os.path.exists(result):
             os.remove(result)
-        seen = sorted((o for o in self.s['jobs'].values() if o['status'] in ('sent', 'retake', 'later', 'review') and o['id'] in self.packs and o is not j), key=lambda o: -o['touched'])[:8]
+        seen = sorted((o for o in self.shorts() if o['status'] in ('sent', 'retake', 'later', 'review') and o is not j), key=lambda o: -o['touched'])[:8] + [o for o in self.open_parts(self.week()) if o is not j]
         others = ['--or', *(path_of(o['id']) for o in seen)] if seen else []      # he may have read one of these instead
         with open(os.path.join(folder, 'build.log'), 'a', encoding='utf-8') as log, self.still_here():
             try:
@@ -444,8 +489,10 @@ class Factory:
         return True
 
     def deliver(self, j, pack, r):
-        i = j['id']
-        if r['status'] == 'ready':
+        i, part = j['id'], pack['kind'] == 'part'
+        if part and r['status'] != 'other':
+            self.deliver_part(j, pack, r)
+        elif r['status'] == 'ready':
             rev = j['rev'] + 1
             os.makedirs(OUT, exist_ok=True)
             video = os.path.join(OUT, f'{i}_v{rev}.mp4')
@@ -459,9 +506,10 @@ class Factory:
             home, name = os.path.join(self.home, r['id']), f'rec_{len(self.job(r["id"])["videos"]) + 1}{os.path.splitext(j["videos"][-1])[1]}'
             os.makedirs(home, exist_ok=True)
             os.replace(os.path.join(self.home, i, j['videos'][-1]), os.path.join(home, name))
-            self.move(i, 'retake' if j['videos'][1:] else 'sent', videos=j['videos'][:-1])
+            self.move(i, ('again' if part else 'retake') if j['videos'][1:] else ('open' if part else 'sent'), videos=j['videos'][:-1])
             self.add_video(r['id'], os.path.join(home, name))
-            self.line.say(f'🎬 التسجيل ده بتاع حلقة "{self.packs[r["id"]]["title"]}"، فبعملها هي.')
+            other = self.packs[r['id']]
+            self.line.say(f'🎬 التسجيل ده بتاع {self.part_name(r["id"]) + " في الفيديو الطويل" if other["kind"] == "part" else "حلقة " + chr(34) + other["title"] + chr(34)}، فبعمله هو.')
         elif r['status'] == 'problem':
             self.move(i, 'retake', wanted=None, videos=[])
             self.line.say(f'⚠️ {r["message"]}')
@@ -473,21 +521,26 @@ class Factory:
 
     def hand_in(self, j):
         i, rev = j['id'], j['rev']
-        self.line.video(os.path.join(OUT, f'{i}_v{rev}.mp4'), j['caption'], [[('✅ موافق', f'ok:{i}:{rev}')], [('🎙 أعيد سطر', f'redo:{i}:{rev}'), ('❌ إلغاء', f'drop:{i}:{rev}')]])
+        small = os.path.join(OUT, f'{i}_v{rev}.preview.mp4')               # the long video itself is too big for Telegram
+        self.line.video(small if os.path.exists(small) else os.path.join(OUT, f'{i}_v{rev}.mp4'), j['caption'], [[('✅ موافق', f'ok:{i}:{rev}')], [('🎙 أعيد سطر', f'redo:{i}:{rev}'), ('❌ إلغاء', f'drop:{i}:{rev}')]])
         self.move(i, 'review')
 
     # ---- after his approval
     def tidy(self, i):
         """Free the disk: the recordings and the finished videos stay, the work files go."""
-        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json'):
+        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json', *(('episode.mp4',) if self.packs.get(i, {}).get('kind') == 'part' else ())):
             for f in glob.glob(os.path.join(self.home, i, pattern)):
                 os.remove(f)
 
     def approve(self, j, pack):
         i, rev = j['id'], j['rev']
         self.move(i, 'approved')
-        self.tidy(i)
-        p = bot.package(pack)
+        if pack['kind'] == 'week':
+            self.tidy_week(j)
+            p = load(os.path.join(OUT, f'{i}_v{rev}.upload.json'))
+        else:
+            self.tidy(i)
+            p = bot.package(pack)
         text = f'✅ اتوافق عليها.\n\n📌 العنوان:\n{p["title"]}\n\n📝 الوصف:\n{p["description"]}'
         if os.path.exists(os.path.join(bot.CONFIG, 'youtube_token.json')):
             self.line.say(text, [[('🌍 انشر عام', f'pub:{i}:{rev}'), ('🔒 ارفع خاص', f'priv:{i}:{rev}')]])
@@ -496,14 +549,19 @@ class Factory:
             self.line.say(text + '\n\nنزّل الفيديو من الرسالة اللي فوق، وارفعه من تطبيق يوتيوب على قناة Box to Box.' + link)
 
     def publish(self, j, pack, privacy):
-        p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'youtube_upload.py'), j['id'], str(j['rev']), privacy], capture_output=True, text=True, timeout=3600)
+        if pack['kind'] == 'week':
+            self.line.say('⏫ برفعه على يوتيوب بالجودة الكاملة. ممكن ياخد من 5 لـ 20 دقيقة حسب النت.')
+        with self.still_here():
+            p = subprocess.run([sys.executable, os.path.join(ROOT, 'tools', 'youtube_upload.py'), j['id'], str(j['rev']), privacy], capture_output=True, text=True, timeout=3600)
         link = re.search(r'https://youtu\.be/[\w-]+', p.stdout)
         if p.returncode or not link:
             print('youtube:', p.stdout[-500:], p.stderr[-500:])
             self.line.say('⚠️ يوتيوب مقبلش الفيديو. افتح YouTube Studio وشوف هو موجود ولا لأ، قبل ما تجرب تاني.')
             return
         self.move(j['id'], 'published', link=link.group(0))
-        self.line.say(('🌍 نزلت: ' if privacy == 'public' else '🔒 اترفعت خاص: ') + link.group(0))
+        picture = re.search(r'"thumbnail": "(.*?)"', p.stdout)
+        help_ = f'\n\n🖼 يوتيوب مقبلش صورة الفيديو. ده بيحصل لو القناة لسه متوثقتش برقم موبايل. وثّقها مرة واحدة من https://www.youtube.com/verify، والصورة على الماك هنا:\n{os.path.join(OUT, j["id"])}_v{j["rev"]}.jpg' if picture and picture[1] != 'ok' else ''
+        self.line.say(('🌍 نزلت: ' if privacy == 'public' else '🔒 اترفعت خاص: ') + link.group(0) + help_)
 
 
 def main():
@@ -526,6 +584,7 @@ def main():
                 day = now.date()
             f.youtube_reminder()
             f.look_for_new()
+            f.offer_new_week()
             r = line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
             for e in sorted(r.get('events', []), key=lambda e: e['seq']):
                 f.handle(e)

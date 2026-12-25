@@ -1,4 +1,5 @@
 """His face: reads the raw video, finds how late the picture runs behind the sound, and cuts the face clip."""
+import functools
 import subprocess
 
 import av
@@ -9,6 +10,7 @@ from scipy.ndimage import gaussian_filter1d
 from common import FPS, Stop, model
 
 SIDE = 480                      # the face clip is a 480 px square; the board shows it 400 px wide
+BIG = 660                       # in the long video his face is big sometimes
 WIDER = 1.64                    # crop size compared with the face height
 LAGS = np.arange(-.24, .92, .02)
 
@@ -118,7 +120,7 @@ def _look(tr, size):
     return dict(t=t, c=c, x0=x0, y0=y0, lut=lut, gamma=round(gamma, 2))
 
 
-def cut(sources, when, out):
+def cut(sources, when, out, side=SIDE):
     """sources: [(video path, track, size)]. when: for every picture of the episode, (source, moment of that raw video)."""
     looks = [_look(tr, size) for _, tr, size in sources]
     plan, need = [], [set() for _ in sources]
@@ -129,19 +131,22 @@ def cut(sources, when, out):
         need[s] |= {j, j + 1}
         plan.append((s, m, j))
     pics = {}
+    # a part of the long video has 2000 big pictures: packed, they take a tenth of the memory
+    pack = (lambda im: cv2.imencode('.jpg', im, [cv2.IMWRITE_JPEG_QUALITY, 97])[1]) if side > SIDE else (lambda im: im)
+    get = functools.lru_cache(8)(lambda s, j: cv2.imdecode(pics[s, j], cv2.IMREAD_COLOR)) if side > SIDE else (lambda s, j: pics[s, j])
     for s, (path, _, _) in enumerate(sources):
         k = looks[s]
         for j, (_, im) in enumerate(frames(path)):
             if j in need[s]:
                 im = im[k['y0'][j]:k['y0'][j] + k['c'], k['x0'][j]:k['x0'][j] + k['c']]
-                pics[s, j] = cv2.resize(im, (SIDE, SIDE), interpolation=cv2.INTER_AREA if k['c'] > SIDE else cv2.INTER_CUBIC)
+                pics[s, j] = pack(cv2.resize(im, (side, side), interpolation=cv2.INTER_AREA if k['c'] > side else cv2.INTER_CUBIC))
     dis = cv2.DISOpticalFlow_create(cv2.DISOPTICAL_FLOW_PRESET_MEDIUM)
-    p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{SIDE}x{SIDE}', '-r', str(FPS), '-i', '-',
+    p = subprocess.Popen(['ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{side}x{side}', '-r', str(FPS), '-i', '-',
                           '-c:v', 'libx264', '-crf', '13', '-preset', 'medium', '-pix_fmt', 'yuv420p', '-g', '15', out], stdin=subprocess.PIPE)
     filled = 0
     for s, m, j in plan:
         t = looks[s]['t']
-        d, a, b = t[j + 1] - t[j], pics[s, j], pics[s, j + 1]
+        d, a, b = t[j + 1] - t[j], get(s, j), get(s, j + 1)
         if .05 < d < .6:                             # the camera skipped pictures here: draw the missing motion
             k = float((m - t[j]) / d)
             ga, gb = cv2.cvtColor(a, cv2.COLOR_BGR2GRAY), cv2.cvtColor(b, cv2.COLOR_BGR2GRAY)

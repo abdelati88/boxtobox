@@ -17,7 +17,7 @@ from common import ROOT, load, model, run
 
 FOLDER = os.path.join(ROOT, 'jobs', 'voice')
 VOICE, LANG, RATE = 'am_fenrir', 'en-us', 24000
-KEEP = 25                                            # scripts whose voice stays on the disk
+KEEP = 40                                            # scripts whose voice stays on the disk
 
 # Names that their spelling hides, the way English commentators say them. An episode can bring more in pack['sounds'].
 SAID = dict(line.split() for line in '''
@@ -61,7 +61,7 @@ def sounds(tokenizer, text, shown, known):
 
 def plan(pack):
     """(text, speed, loudness, pause after it) of every line: a strong start, calm in the middle, slow before the goal, loud at the goal."""
-    out, goal = [], pack['drop']['before']
+    out, goal = [], (pack.get('drop') or {}).get('before', -9)
     for i, x in enumerate(pack['lines']):
         text = x.get('say') or x['text']
         if i == goal:
@@ -82,6 +82,16 @@ def file(pack, part='all'):
 
 def ready(pack):
     return os.path.exists(file(pack))
+
+
+def together(name, packs):
+    """The scripts of all parts of the long video as one sound file."""
+    out = os.path.join(FOLDER, name + '.m4a')
+    with open(out + '.txt', 'w', encoding='utf-8') as f:
+        f.writelines(f"file '{file(p)}'\n" for p in packs)
+    run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', out + '.txt', '-c:a', 'aac', '-b:a', '80k', '-movflags', '+faststart', out)
+    os.remove(out + '.txt')
+    return out
 
 
 def write(y, out):
@@ -109,7 +119,7 @@ def make(pack):
     write(np.concatenate(whole), os.path.join(tmp, 'all.m4a'))
     shutil.rmtree(folder(pack), ignore_errors=True)
     os.replace(tmp, folder(pack))
-    old = sorted((os.path.join(FOLDER, d) for d in os.listdir(FOLDER)), key=os.path.getmtime, reverse=True)[KEEP:]
+    old = sorted((os.path.join(FOLDER, d) for d in os.listdir(FOLDER) if os.path.isdir(os.path.join(FOLDER, d))), key=os.path.getmtime, reverse=True)[KEEP:]
     for d in old:
         shutil.rmtree(d, ignore_errors=True)
     return folder(pack)

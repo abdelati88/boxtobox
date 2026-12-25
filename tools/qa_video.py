@@ -33,7 +33,7 @@ if a is not None:
         sil = sil + 1 if q < 0.003 else 0; mx = max(mx, sil)
     chk('no dead-air > 2.5 s', mx <= 2.5, f'longest {mx}s')
 # glitch frames
-W, H = 135, 240
+W, H = (135, 240) if ah > aw else (240, 135)
 raw = subprocess.run(['ffmpeg', '-loglevel', 'error', '-i', F, '-vf', f'scale={W}:{H}:flags=area,format=gray', '-f', 'rawvideo', '-'], capture_output=True).stdout
 fr_ = np.frombuffer(raw, np.uint8).reshape(-1, H, W).astype(np.float32)
 d = np.abs(fr_[1:] - fr_[:-1]).mean(axis=(1, 2)); bad = []

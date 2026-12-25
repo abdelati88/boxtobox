@@ -29,6 +29,13 @@ def _high(x, f, order):
     return sosfilt(butter(order, f, 'hp', fs=SR, output='sos'), x, axis=0)
 
 
+def _slow(x, sigma):
+    """A soft curve (Gaussian, sigma in seconds). It changes so slowly that 1000 values a second are enough; with 48000 it takes minutes."""
+    step = SR // 1000
+    y = gaussian_filter1d(x[::step], sigma * 1000)
+    return np.interp(np.arange(len(x)), np.arange(len(y)) * step, y)
+
+
 def voice(sounds, tl):
     """Cut the phrases out of the raw recordings, clean them, and bring all of them to the same loudness."""
     n = int(round(tl['dur'] * SR))
@@ -52,7 +59,7 @@ def voice(sounds, tl):
         x = v[i:j]
         level[i:j] = np.clip(-20 - rms(x[np.abs(x) > .02 * np.abs(x).max()]), -30, 40)
     k = np.flatnonzero(~np.isnan(level))
-    v *= db(gaussian_filter1d(np.interp(np.arange(n), k, level[k]), int(.04 * SR)))
+    v *= db(_slow(np.interp(np.arange(n), k, level[k]), .04))
     return v * db(-15.5 - METER.integrated_loudness(v))
 
 
@@ -66,11 +73,29 @@ def song(bars, total):
     return order + (['X'] if middle else []) + ['C', 'D'] + ['E'] * -(-(total - bars - 4) // 4)
 
 
+def middle(bars):
+    """The quiet blocks, for as many bars as needed."""
+    order = [['B1', 'B2'][i % 2] for i in range(bars // 2)]
+    return order + ['X'] * (bars % 2)
+
+
+def long_song(kind, bars, total):
+    """The same music for the parts of the long video, but calm: [(block, with drums)]. The theme opens the video and closes it;
+    in a chapter the drums come in on the way to the goal and rest while he explains."""
+    if kind == 'opening':
+        return [('A', True)] + [(b, True) for b in middle(total - 4)]
+    if kind == 'end':
+        return [(b, False) for b in middle(total - 4)] + [('A', True)]
+    first, after = middle(bars - 4), middle(total - bars - 4)
+    return [(b, i > 1) for i, b in enumerate(first)] + [('C', True), ('D', True)] + [(b, False) for b in after]
+
+
 def _stem(name, order, info, n):
     y, at = np.zeros((n + 3 * SR, 2)), 0.0
     for p in order:
+        p, on = p if isinstance(p, tuple) else (p, True)
         f = os.path.join(MUSIC, f'{name}_{p}.flac')
-        if os.path.exists(f):
+        if os.path.exists(f) and (on or name != 'kit'):
             x, _ = sf.read(f, always_2d=True)
             o = int(round((at - info['zero'][name]) * SR))
             x, o = x[max(0, -o):], max(0, o)
@@ -85,9 +110,10 @@ def _stem(name, order, info, n):
     return y
 
 
-def music(tl):
+def music(tl, kind=None):
+    """`kind` is only there for a part of the long video: opening, goal or end."""
     info, n = load(os.path.join(MUSIC, 'blocks.json')), int(round(tl['dur'] * SR))
-    order = song(tl['bars'], tl['total'])
+    order = long_song(kind, tl['bars'], tl['total']) if kind else song(tl['bars'], tl['total'])
     s, k = _stem('strings', order, info, n), _stem('kit', order, info, n)
     f = int(.02 * SR)
     k[-f:] *= np.linspace(1, 0, f)[:, None]
@@ -114,12 +140,15 @@ def _limit(x, top):
     return np.clip(x * g[:, None], -top, top)
 
 
+LONG = dict(base=-7.5, depth=7.0, open_depth=5.0, swell=4.0)      # seven minutes: the music stays further behind his voice
+
+
 def mix(tl, v, m, out, base=-3.0, depth=6.5, open_depth=2.6, swell=1.5):
     """The music steps back under his voice and swells at the key moment. Final loudness is -14 LUFS, as YouTube plays it."""
-    n, drop = len(v), tl['drop']
+    n, drop = len(v), tl['drop'] if tl['drop'] is not None else -9.0
     t = np.arange(n) / SR
     e = _duck(v)
-    dep = gaussian_filter1d(np.where(t < 2 * BAR, open_depth, depth).astype(float), int(.25 * SR))
+    dep = _slow(np.where(t < 2 * BAR, open_depth, depth).astype(float), .25)
     lift = np.interp(t, [drop - .45, drop - .02, drop, drop + .45, drop + .8, tl['dur']], [0, swell, swell + 1, swell + 1, 0, 0])
     mm = (m - _band(m, 700, 4200) * .62 * e[:, None]) * db(base - dep * e + lift)[:, None]
     x = mm + v[:, None] * .98

@@ -10,8 +10,10 @@ FIRST_WORD = .16                     # he starts talking almost at once
 INTRO_BARS, OUTRO_BARS = 4, 4
 
 
-def place(phrases, drop):
-    """phrases: in script order, times in the raw recording. Returns the episode clock."""
+def place(phrases, drop, pace=None):
+    """phrases: in script order, times in the raw recording. Returns the episode clock. `pace` gives the parts of the long video more air."""
+    if pace:
+        return roomy(phrases, drop, **pace)
     dur = [p['b'] - p['a'] for p in phrases]
     before = [i for i, p in enumerate(phrases) if p['line'] < drop['before']]
     after = [i for i in range(len(phrases)) if i not in before]
@@ -50,7 +52,35 @@ def place(phrases, drop):
         t += dur[i]
     if on[0] < .05:
         raise ValueError(f'the talk before the key moment does not fit (starts at {on[0]:.2f}, wanted {start:.2f})')
-    total = max(bars + OUTRO_BARS, math.ceil((t + .45) / BAR))
+    return clock(phrases, on, dur, bars, max(bars + OUTRO_BARS, math.ceil((t + .45) / BAR)), at)
+
+
+def roomy(phrases, drop, lead=.3, gap=.34, least=0):
+    """A part of the long video: the pauses between the lines grow until the part lasts `least` seconds, because the picture needs time too.
+    The key moment, if there is one, still falls on the first beat of a bar."""
+    dur = [p['b'] - p['a'] for p in phrases]
+    while True:
+        gaps = [0] + [min(gap, .22) if phrases[i]['line'] == phrases[i - 1]['line'] else gap for i in range(1, len(phrases))]
+        on, t, at, bars, more = [], lead, None, 0, 0.0
+        if drop:
+            before = [i for i, p in enumerate(phrases) if p['line'] < drop['before']]
+            talk = lead + sum(dur[i] + gaps[i] for i in before) + drop.get('hold', .6)
+            bars = math.ceil(max(talk / BAR, DROP_LEAD_BARS + 4) - 1e-6)
+            more, at = (bars * BAR - talk) / max(1, len(before) - 1), bars * BAR
+        for i, d in enumerate(dur):
+            if drop and i == len(before):
+                t = at + drop.get('after', .5)
+            else:
+                t += gaps[i] + (more if drop and 0 < i < len(before) else 0)
+            on.append(t)
+            t += d
+        total = math.ceil((t + .7) / BAR)
+        if total * BAR >= least or gap > 1.5:
+            return clock(phrases, on, dur, bars, total, at)
+        gap += .04
+
+
+def clock(phrases, on, dur, bars, total, at):
     words = [dict(text=w['text'], start=round(on[i] + w['a'] - p['a'], 3), end=round(min(on[i] + w['b'], on[i] + p['b']) - p['a'], 3), scene=p['line'])
              for i, p in enumerate(phrases) for w in p['words']]
     for w, n in zip(words, words[1:]):               # a word is shown at least until it has been said
