@@ -1,0 +1,11 @@
+node_modules/
+.venv/
+.bundle/
+models/
+jobs/
+out/
+__pycache__/
+*.pyc
+.DS_Store
+*.log
+n8n/*.real.json
