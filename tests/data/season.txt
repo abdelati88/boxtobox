@@ -1,0 +1,59 @@
+==Competitions==
+{{Football box collapsible
+| round      = [[Arsenal F.C.–Manchester United F.C. rivalry|16]]
+| date       = 20 December 2026
+| time       = 16:30 [[Greenwich Mean Time|GMT]]
+| team1      = Arsenal
+| score      = 3–2
+| report     = https://www.premierleague.com/en/match/2645346/arsenal-vs-manchester-united
+| team2      = [[Manchester United F.C.|Manchester United]] 
+| goals1     = 
+*[[Christos Tzolis|Tzolis]] {{goal|7}}, {{yel|45+1}}
+*[[Piero Hincapié|Hincapié]] {{goal|32}}
+*[[Gabriel Magalhães|Gabriel]] {{yel|45+2}}
+*[[Kai Havertz|Havertz]] {{goal|49}}
+| goals2     = 
+*[[Mason Mount|Mount]] {{yel|35}}
+*[[Bruno Fernandes|Fernandes]] {{goal|45+4|pen.|52}}
+*[[Andrey Santos|Santos]] {{yel|64}}
+| stadium    = [[Emirates Stadium]]
+| attendance = 60,259
+| result     = W
+}}
+{{footballbox collapsible
+|round      = [[2026–27 UEFA Champions League league phase#Arsenal v Real Madrid|6]]
+|date       = {{Start date|2026|12|9|df=y}}
+|time       = {{UTZ|20:00|0}}
+|team1      = [[Arsenal F.C.|Arsenal]] {{fbaicon|ENG}}
+|score      = 2–4
+|report     = https://www.uefa.com/uefachampionsleague/match/2049653
+|team2      = {{fbaicon|ESP}} [[Real Madrid CF|Real Madrid]]
+|goals1     =
+*[[Martin Ødegaard|Ødegaard]] {{goal|13}}
+*[[Viktor Gyökeres|Gyökeres]] {{goal|38}}
+|goals2     =
+*[[Kylian Mbappé|Mbappé]] {{goal|2||19}}
+*[[Yan Diomande|Diomande]] {{goal|4}}
+*[[Jude Bellingham|Bellingham]] {{goal|45+3}}
+|stadium    = [[Emirates Stadium]]
+}}
+{{Football box collapsible
+|round      = 3
+|date       = 31 August 2026
+|team1      = Barcelona
+|score      = 5–2
+|team2      = [[Rayo Vallecano]]
+|goals1     =
+*[[Raphinha]] {{goal|19||71}}
+*[[Lamine Yamal|Yamal]] {{goal|21||90}}
+*[[Florian Lejeune|Lejeune]] {{goal|51|o.g.}}
+|goals2     =
+*[[Sergio Camello|Camello]] {{goal|12||59}}
+}}
+{{Football box collapsible
+| round      = 19
+| date       = 3 January 2027
+| team1      = Arsenal
+| score      = 
+| team2      = [[Leeds United F.C.|Leeds United]]
+}}
