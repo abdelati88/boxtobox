@@ -1,5 +1,5 @@
 """The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit.
-/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing, for whoever repairs it."""
+/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing and /status/<id> how one episode is doing, for whoever repairs it."""
 import html
 import http.server
 import json
@@ -7,6 +7,7 @@ import os
 import threading
 import urllib.parse
 
+import voice
 import youtube_auth
 from common import ROOT, Stop
 
@@ -58,11 +59,23 @@ def handler(factory):
                 return self.reply(200, self.now())
             if url.path == '/status':
                 return self.reply(200, factory.health())
+            if url.path.startswith('/voice/'):
+                return self.read_aloud(*url.path.split('/')[2:4])
+            if url.path.startswith('/status/') and url.path[8:] in factory.packs:
+                return self.reply(200, factory.about(url.path[8:]))
             if url.path == '/youtube':
                 return self.to_google()
             if url.path == '/youtube/back':
                 return self.from_google({k: v[0] for k, v in urllib.parse.parse_qs(url.query).items()})
             self.reply(404, dict(error='not found'))
+
+        def read_aloud(self, i='', part=''):
+            """One line of the script, or all of it, in the voice that shows him the tone."""
+            path = voice.file(factory.packs[i], part) if i in factory.packs and (part == 'all' or part.isdecimal()) else ''
+            if not os.path.exists(path):
+                return self.reply(404, dict(error='no voice yet'))
+            with open(path, 'rb') as f:
+                self.reply(200, f.read(), 'audio/mp4')
 
         def tell(self, text):
             self.reply(200, f'<!doctype html><html lang="ar" dir="rtl"><meta charset="utf-8"><title>Box to Box</title><body style="font:600 26px/1.7 system-ui;background:#141b2c;color:#fff2df;display:grid;place-items:center;min-height:90vh;text-align:center;padding:0 24px"><p>{html.escape(text)}</p>'.encode(), 'text/html; charset=utf-8')
@@ -102,7 +115,7 @@ def handler(factory):
                     return dict(status='none')
                 p = factory.packs[j['id']]
                 wanted = j.get('wanted') if j['status'] == 'retake' else None
-                return dict(id=j['id'], status=j['status'], title=p['title'], redo=j['status'] == 'retake' and not wanted and bool(j['videos']),
+                return dict(id=j['id'], status=j['status'], title=p['title'], voice=voice.ready(p), redo=j['status'] == 'retake' and not wanted and bool(j['videos']),
                             lines=[dict(n=i, text=x['text']) for i, x in enumerate(p['lines'], 1) if not wanted or i in wanted])
 
         def do_POST(self):
@@ -111,8 +124,8 @@ def handler(factory):
                 return self.reply(403, dict(error='local only'))
             i = urllib.parse.parse_qs(url.query).get('id', [''])[0]
             size, kind = int(self.headers.get('Content-Length') or 0), (self.headers.get('Content-Type') or '').split(';')[0]
-            j = factory.waiting()
-            if not j or j['id'] != i:
+            j = factory.job(i)
+            if not j or i not in factory.packs or j['status'] not in ('sent', 'retake', 'later'):
                 return self.reply(409, dict(error='الحلقة دي مش مستنية تسجيل دلوقتي. حدّث الصفحة.'))
             if kind not in KINDS or not 20_000 < size < LIMIT:
                 return self.reply(400, dict(error='التسجيل طلع فاضي. جرّب تاني.'))

@@ -29,7 +29,11 @@
   .checks li.ok { color: var(--mint); } .checks li.ok::before { content: "✓"; }
   .checks li.bad { color: var(--red); } .checks li.bad::before { content: "!"; font-weight: 900; }
   .lines { direction: ltr; text-align: left; color: var(--soft); font-size: 17px; padding-left: 26px; margin: 10px 0 0; }
+  .lines li { position: relative; padding: 5px 48px 5px 0; }
   .row { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
+  button.hear { background: transparent; color: var(--peach); position: absolute; right: 0; top: 4px; font-size: 18px; line-height: 1; padding: 7px 9px; border-radius: 9px; }
+  button.hear:hover, button.hear.on { background: var(--panel); }
+  button.quiet.on { box-shadow: inset 0 0 0 2px var(--peach); }
   /* reading: the words sit at the very top, next to the camera */
   #read { text-align: center; }
   #now { min-height: 218px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; font-size: 52px; font-weight: 800; line-height: 1.28; }
@@ -54,6 +58,8 @@
     <div>
       <h1 class="en" id="title" style="text-align:left"></h1>
       <p class="note" id="howmuch"></p>
+      <div class="row" id="hearRow" hidden><button id="hearAll" class="quiet">🎧 اسمع السكريبت كله</button></div>
+      <p class="note" id="hearNote" style="margin-top:12px">بجهّز الصوت اللي تسمع منه النبرة...</p>
       <ol class="lines" id="all"></ol>
     </div>
     <div>
@@ -118,8 +124,33 @@ async function load() {
   $('title').textContent = ep.title;
   const words = ep.lines.reduce((n, l) => n + l.text.split(' ').length, 0);
   $('howmuch').textContent = ep.redo ? 'سجّل السطر اللي عايز تغيّره، وعدّي الباقي بالمسافة من غير كلام.' : `${ep.lines.length === 1 ? 'سطر واحد' : ep.lines.length === 2 ? 'سطرين' : ep.lines.length + (ep.lines.length > 10 ? ' سطر' : ' سطور')}، حوالي ${Math.max(5, Math.round(words / 2.3 / 5) * 5)} ثانية كلام.`;
-  $('all').replaceChildren(...ep.lines.map((l) => Object.assign(document.createElement('li'), {value: l.n, textContent: l.text})));
-  show('ready'); await camera();
+  $('all').replaceChildren(...ep.lines.map((l) => {
+    const li = Object.assign(document.createElement('li'), {value: l.n, textContent: l.text});
+    const b = Object.assign(document.createElement('button'), {className: 'hear', textContent: '🔊', title: 'اسمع السطر', hidden: true, onclick: () => hear(l.n, b)});
+    b.setAttribute('aria-label', 'اسمع السطر ' + l.n); li.append(b); return li;
+  }));
+  voices(); show('ready'); await camera();
+}
+
+// the voice that shows the tone: every line alone, or all of them. It is silent as soon as the recording starts.
+const sound = new Audio(); let hearing = null;
+const hush = () => { sound.pause(); hearing?.classList.remove('on'); hearing = null; };
+sound.onended = hush;
+async function hear(part, button) {
+  if (hearing === button) { hush(); return; }        // the same button again stops it
+  hush(); hearing = button; button.classList.add('on');
+  try {
+    const r = await fetch(`/voice/${ep.id}/${part}`); if (!r.ok) throw 0;
+    const url = URL.createObjectURL(await r.blob());
+    if (hearing !== button || reading) { URL.revokeObjectURL(url); return; }
+    if (sound.src) URL.revokeObjectURL(sound.src);
+    sound.src = url; await sound.play();
+  } catch { if (hearing === button) hush(); }
+}
+function voices() {
+  $('hearRow').hidden = !ep.voice; $('hearNote').textContent = ep.voice ? 'أو دوس 🔊 جنب أي سطر، واسمعه وقوله وراه.' : 'بجهّز الصوت اللي تسمع منه النبرة...';
+  for (const b of document.querySelectorAll('.hear')) b.hidden = !ep.voice;
+  if (!ep.voice) setTimeout(async () => { const id = ep.id; try { const q = await (await fetch('/api/now')).json(); if (q.id === id && ep.id === id) { ep.voice = q.voice; voices(); } } catch {} }, 4000);
 }
 
 async function camera() {
@@ -147,7 +178,7 @@ function listen() {
     if (mine !== stream) { ctx.close(); return; }
     a.getFloatTimeDomainData(buf); const db = 20 * Math.log10(Math.sqrt(buf.reduce((s, x) => s + x * x, 0) / buf.length) + 1e-6);
     $('ring').style.setProperty('--loud', Math.max(0, Math.min(1, (db + 55) / 35)).toFixed(2));
-    if (reading) return;
+    if (reading || hearing) return;
     if (db > -42) heard++;
     if (heard > 6) { $('cVoice').className = 'ok'; $('cVoice').textContent = 'صوتك واصل'; }
     c.drawImage($('look'), 0, 0, 32, 24); const p = c.getImageData(10, 5, 12, 14).data; let s = 0; for (let i = 0; i < p.length; i += 4) s += p[i] * .3 + p[i + 1] * .59 + p[i + 2] * .11;
@@ -158,7 +189,7 @@ function listen() {
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 async function start() {
-  show('read'); $('lineBox').hidden = true; $('count').hidden = false; reading = true; at = 0; parts = [];
+  hush(); show('read'); $('lineBox').hidden = true; $('count').hidden = false; reading = true; at = 0; parts = [];
   for (const n of ['3', '2', '1']) { $('count').textContent = n; await wait(700); }
   const kind = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find((k) => MediaRecorder.isTypeSupported(k));
   rec = new MediaRecorder(stream, {mimeType: kind, videoBitsPerSecond: 9e6, audioBitsPerSecond: 192e3});
@@ -181,7 +212,7 @@ async function send() {
   if (msg) { $('err2').textContent = msg; return; }
   stream.getTracks().forEach((t) => t.stop()); show('done');
 }
-$('start').onclick = start; $('next').onclick = next; $('again').onclick = again; $('send').onclick = send; $('redo').onclick = () => { show('ready'); };
+$('hearAll').onclick = () => hear('all', $('hearAll')); $('start').onclick = start; $('next').onclick = next; $('again').onclick = again; $('send').onclick = send; $('redo').onclick = () => { show('ready'); };
 $('cams').onchange = $('mics').onchange = camera;
 addEventListener('keydown', (e) => { if (!reading) return; if (e.code === 'Space') { e.preventDefault(); if (!e.repeat) next(); } else if (e.code === 'KeyR' && !e.repeat) again(); });
 load();

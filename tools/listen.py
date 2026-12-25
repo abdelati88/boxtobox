@@ -92,6 +92,11 @@ def find(g, words, keep=6):
     return found
 
 
+def share(g, lines):
+    """How much of a script was read in this recording, from 0 to 1."""
+    return sum(bool(find(g, spoken_words(x)[1], 1)) for x in lines) / len(lines)
+
+
 def align(g, words, a, b):
     """Word times inside frames a..b, a clarity cost per word, and when each M, B and P was said (lips closed)."""
     a, b = max(0, a - 6), min(len(g), b + 10)
@@ -148,9 +153,9 @@ def phrases(line, words, e, floor, top):
     return out
 
 
-def listen(y, lines, only=None):
-    """y: mono 48 kHz sound. lines: the script. Returns the chosen take of every line, cut into phrases."""
-    g, e = letters(y), loudness(y)
+def listen(y, lines, only=None, g=None):
+    """y: mono 48 kHz sound. lines: the script. g: letters(y), when it is known already. Returns the chosen take of every line, cut into phrases."""
+    g, e = letters(y) if g is None else g, loudness(y)
     floor, top = np.percentile(e, 8), np.percentile(e, 97)
     if top - floor < 14:
         raise Stop('الصوت في التسجيل واطي جدًا أو حواليه دوشة. قرّب من المايك، وسجّل في مكان أهدى.')

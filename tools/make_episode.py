@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """One command from his recording to the finished Short.
 
-  python3 tools/make_episode.py <episode.json> <job folder> <recording> [another recording ...]
+  python3 tools/make_episode.py <episode.json> <job folder> <recording> [another recording ...] [--or <other episode.json> ...]
 
 A later recording may hold only the lines he repeated. Writes <job folder>/episode.mp4 and result.json.
-result.json has status "ready", "retake" (some lines are missing or unclear) or "problem" (with a message for him).
+result.json has status "ready", "retake" (some lines are missing or unclear), "problem" (with a message for him)
+or "other" (the last recording reads the script of another episode, one of those after --or).
 """
 import os
 import sys
@@ -32,23 +33,28 @@ def read_sound(path, out):
 
 def choose(recordings, lines):
     """The best take of every line. A line in a later recording replaces the earlier one if it is clear."""
-    best = {}
+    best, g = {}, None
     for src, y in enumerate(recordings):
-        for take in listen.listen(y, lines)['takes']:
+        g = listen.letters(y)
+        for take in listen.listen(y, lines, g=g)['takes']:
             old = best.get(take['line'])
             if old is None or take['clear'] or take['cost'] < old['cost']:
                 best[take['line']] = dict(take, src=src)
     missing = [i for i in range(len(lines)) if i not in best]
-    return [best[i] for i in sorted(best)], missing
+    return [best[i] for i in sorted(best)], missing, g
 
 
-def make(episode, job, videos, log=print):
+def make(episode, job, videos, others=(), log=print):
     t0, pack = time.time(), load(episode)
     os.makedirs(job, exist_ok=True)
     lines = pack['lines']
     sounds = [read_sound(v, os.path.join(job, f'raw_{i}.wav')) for i, v in enumerate(videos)]
-    takes, missing = choose(sounds, lines)
+    takes, missing, last = choose(sounds, lines)
     log(f'{len(takes)} of {len(lines)} lines found ({time.time() - t0:.0f} s)')
+    if missing and others and listen.share(last, lines) < .3:
+        fit, other = max((listen.share(last, load(o)['lines']), o) for o in others)
+        if fit >= .5:
+            return dict(status='other', id=load(other)['id'])
     unclear = [t['line'] for t in takes if not t['clear']]
     if missing:
         return dict(status='retake', lines=[i + 1 for i in missing], unclear=[i + 1 for i in unclear])
@@ -109,9 +115,10 @@ def run_qa(video, dur):
 def main(argv):
     if len(argv) < 3:
         raise SystemExit(__doc__)
-    episode, job, videos = argv[0], argv[1], argv[2:]
+    cut = argv.index('--or') if '--or' in argv else len(argv)
+    episode, job, videos, others = argv[0], argv[1], argv[2:cut], argv[cut + 1:]
     try:
-        r = make(episode, job, videos)
+        r = make(episode, job, videos, others)
     except Stop as e:
         r = dict(status='problem', message=str(e))
     save(os.path.join(job, 'result.json'), r)

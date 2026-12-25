@@ -34,6 +34,11 @@ def news():
     return git('rev-parse', 'origin/main').stdout.strip()[:12], text or 'تحسينات في المصنع.'
 
 
+def has(version):
+    """Is this version here already?"""
+    return bool(re.fullmatch(r'[0-9a-f]{7,40}', version)) and git('merge-base', '--is-ancestor', version, 'HEAD').returncode == 0
+
+
 def _tools(files):
     """Libraries are installed again only when their lists changed."""
     if 'package-lock.json' in files:

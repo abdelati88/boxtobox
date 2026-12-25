@@ -21,6 +21,7 @@ import zoneinfo
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bot
 import update
+import voice
 from common import ROOT, Stop, load, save
 
 JOBS, OUT = os.path.join(ROOT, 'jobs'), os.path.join(ROOT, 'out')
@@ -64,6 +65,14 @@ def episodes():
     return dict(sorted(packs.items(), key=place))
 
 
+def tail(path, n=40):
+    """The last lines of a log, without secret addresses."""
+    with contextlib.suppress(OSError):
+        with open(path, encoding='utf-8', errors='replace') as f:
+            return [re.sub(r'https?://\S*/webhook/\S*', '(n8n)', x.rstrip())[:400] for x in f.readlines()[-n:]]
+    return []
+
+
 def check_pack(p):
     if not ID.match(p['id']) or p['kind'] not in ('match', 'play'):
         raise ValueError('bad id or kind')
@@ -82,6 +91,7 @@ class Factory:
         self.s = load(self.file) if os.path.exists(self.file) else dict(seen=0, jobs={})
         self.packs, self.fails, self.restart = episodes(), {}, False
         self.maker, self.asked = None, False         # the program that writes a new episode in the background
+        self.reader, self.voiced = None, {}          # the program that reads a script aloud, and how often it tried each script
 
     def keep(self):
         save(self.file, self.s)
@@ -95,8 +105,8 @@ class Factory:
         return max(live, key=lambda j: j['touched'], default=None)
 
     def waiting(self):
-        j = self.current()
-        return j if j and j['status'] in ('sent', 'retake') else None
+        """The newest episode that he has not recorded yet, or not completely."""
+        return max((j for j in self.s['jobs'].values() if j['status'] in ('sent', 'retake') and j['id'] in self.packs), key=lambda j: j['touched'], default=None)
 
     def upcoming(self, without=()):
         """The next episode that he has not seen. Skipped ones come back at the end."""
@@ -142,7 +152,7 @@ class Factory:
 
     def on_sent(self, e):                            # n8n sent the morning card by itself
         if e['id'] in self.packs and not self.waiting():
-            self.move(e['id'], 'sent')
+            self.move(e['id'], 'sent', voice=False)
 
     def on_text(self, e):
         t = e['text'].strip().lower()
@@ -169,7 +179,7 @@ class Factory:
         c = bot.card(pack, again)
         self.line.ask('send', dict(text=c['text'], buttons=c['buttons']))
         if not again:
-            self.move(pack['id'], 'sent')
+            self.move(pack['id'], 'sent', voice=False)
 
     def on_button(self, e):
         what, _, rest = e['data'].partition(':')
@@ -234,7 +244,7 @@ class Factory:
         left = sum(1 for i, p in self.packs.items() if i not in self.s['jobs'] and p['kind'] == 'play')
         awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []
         with open(os.path.join(MADE, 'maker.log'), 'a', encoding='utf-8') as log:
-            self.maker = subprocess.Popen([*awake, sys.executable, '-u', os.path.join(ROOT, 'tools', 'auto', 'supply.py'), *what, '--left', str(left)], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+            self.maker = subprocess.Popen([*awake, sys.executable, '-u', os.path.join(ROOT, 'tools', 'auto', 'supply.py'), *what, '--left', str(left), '--used', ','.join(i for i in self.s['jobs'] if i.startswith('match-'))], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
         self.asked, self.s['made_at'] = asked, time.time()
         self.keep()
         return True
@@ -246,23 +256,24 @@ class Factory:
         if len(text.split()) > 1 and not club:
             return self.line.say('معرفتش الفريق ده. اكتب مثلًا: ماتش أرسنال، ماتش السيتي، ماتش الريال.')
         if self.make('match', *([club] if club else []), asked=True):
-            self.line.say('⚽️ بدوّر على آخر ماتش وبكتب حلقته. بياخد من 10 لـ 25 دقيقة، وهبعتهالك أول ما تخلص.')
+            self.line.say('⚽️ بدوّر على آخر ماتش وبكتب حلقته. بياخد من 3 لـ 15 دقيقة، وهبعتهالك أول ما تخلص.')
         else:
             self.line.say('بكتب حلقة دلوقتي. أول ما تخلص اطلب اللي بعدها.')
 
+    def about(self, i):
+        """For http://localhost:8799/status/<id>: the episode, its state, and what the build said."""
+        folder = os.path.join(self.home, i)
+        result = os.path.join(folder, 'result.json')
+        return dict(job=self.job(i), result=load(result) if os.path.exists(result) else None, build=tail(os.path.join(folder, 'build.log'), 60), pack=self.packs[i])
+
     def health(self):
         """For http://localhost:8799/status, on this Mac only. No keys and no addresses."""
-        def tail(path, n=40):
-            with contextlib.suppress(OSError):
-                with open(path, encoding='utf-8', errors='replace') as f:
-                    return [re.sub(r'https?://\S*/webhook/\S*', '(n8n)', x.rstrip())[:400] for x in f.readlines()[-n:]]
-            return []
         last, has = os.path.join(MADE, 'last.json'), lambda name: os.path.exists(os.path.join(bot.CONFIG, name))
         sys.path.insert(1, os.path.join(ROOT, 'tools', 'auto'))
         import brain
         return dict(version=update.git('log', '-1', '--format=%h %cd %s').stdout.strip(), python=sys.version.split()[0], ai=brain.installed(), youtube=dict(key=has('youtube_client.json'), linked=has('youtube_token.json')),
                     writing=bool(self.maker), last=load(last) if os.path.exists(last) else None, jobs={i: j['status'] for i, j in self.s['jobs'].items()}, ready=[i for i in self.packs if i not in self.s['jobs']],
-                    maker_log=tail(os.path.join(MADE, 'maker.log')), log=tail(os.path.expanduser('~/Library/Logs/box-to-box.log')))
+                    maker_log=tail(os.path.join(MADE, 'maker.log')), voice_log=tail(os.path.join(voice.FOLDER, 'voice.log'), 8), log=tail(os.path.expanduser('~/Library/Logs/box-to-box.log')))
 
     def look_for_new(self):
         """Every two hours from six in the morning: did a big match end? Are there enough plays?"""
@@ -286,8 +297,30 @@ class Factory:
             if asked or (pack['kind'] == 'match' and not now and datetime.datetime.now(CAIRO).hour >= 9):
                 self.offer(pack)
         elif asked:
-            why = dict(nothing='مفيش ماتش خلص قريب أقدر أحكيه.', no_ai='أداة الذكاء الاصطناعي على الماك مردتش. جرّب كمان شوية.', offline='النت على الماك مش شغال.', bad='ملقيتش تقارير كفاية أتأكد منها عن الماتش ده، فمكتبتش حاجة مش متأكد منها.')
+            why = dict(nothing='مفيش ماتش تاني خلص قريب أقدر أحكيه.', no_ai='أداة الذكاء الاصطناعي على الماك مردتش. جرّب كمان شوية.', offline='النت على الماك مش شغال.', bad='ملقيتش تقارير كفاية أتأكد منها عن الماتش ده، فمكتبتش حاجة مش متأكد منها.')
             self.line.say('⚠️ ' + why.get(r.get('error'), 'حصلت مشكلة وأنا بكتب الحلقة. جرّب تاني.') + ('' if r.get('error') == 'nothing' else '\nوعندك "جديد" لحلقة جاهزة دلوقتي.'))
+
+    # ---- the script read aloud
+    def read_aloud(self):
+        """The voice of the script that he has now, and of the one that comes next. A script never waits for its voice."""
+        j, busy = self.waiting(), self.reader and self.reader.poll() is None
+        if j and not j.get('voice') and voice.ready(self.packs[j['id']]):
+            pack, j['voice'] = self.packs[j['id']], True              # whatever happens now, he does not get it twice
+            self.keep()
+            try:
+                self.line.voice(voice.file(pack), '🎧 السكريبت بصوت إنجليزي: اسمع منه النبرة والسرعة ونطق الأسماء، وبعدين قوله بطريقتك.', pack['title'])
+            except Exception as e:                   # the page has the same voice, so this is no reason to stop
+                print('voice message:', str(e)[:300], flush=True)
+        if busy:
+            return
+        next_one = self.upcoming()
+        todo = [p for p in (j and self.packs[j['id']], next_one) if p and not voice.ready(p) and self.voiced.get(p['id'], 0) < 3]
+        if todo:
+            i = todo[0]['id']
+            self.voiced[i] = self.voiced.get(i, 0) + 1
+            os.makedirs(voice.FOLDER, exist_ok=True)
+            with open(os.path.join(voice.FOLDER, 'voice.log'), 'a', encoding='utf-8') as log:
+                self.reader = subprocess.Popen([sys.executable, os.path.join(ROOT, 'tools', 'voice.py'), path_of(i)], stdout=log, stderr=log, stdin=subprocess.DEVNULL)
 
     # ---- a new version of the factory
     def offer_update(self, asked=False):
@@ -302,6 +335,8 @@ class Factory:
     def update(self, version):
         if version == 'later':
             return self.line.say('ماشي. اكتب "تحديث" في أي وقت.')
+        if update.has(version):                      # he pressed the button twice
+            return self.line.say('التحديث ده متركّب بالفعل ✓')
         self.line.say('⏳ بركّب التحديث...')
         if update.install(version):
             self.line.say('✅ التحديث اتركّب.')
@@ -370,10 +405,12 @@ class Factory:
         result = os.path.join(folder, 'result.json')
         if os.path.exists(result):
             os.remove(result)
+        seen = sorted((o for o in self.s['jobs'].values() if o['status'] in ('sent', 'retake', 'later', 'review') and o['id'] in self.packs and o is not j), key=lambda o: -o['touched'])[:8]
+        others = ['--or', *(path_of(o['id']) for o in seen)] if seen else []      # he may have read one of these instead
         with open(os.path.join(folder, 'build.log'), 'a', encoding='utf-8') as log, self.still_here():
             try:
                 awake = ['caffeinate', '-i'] if sys.platform == 'darwin' else []      # the Mac must not fall asleep in the middle
-                subprocess.run([*awake, sys.executable, os.path.join(ROOT, 'tools', 'make_episode.py'), path_of(j['id']), folder, *videos], stdout=log, stderr=log, timeout=3600)
+                subprocess.run([*awake, sys.executable, os.path.join(ROOT, 'tools', 'make_episode.py'), path_of(j['id']), folder, *videos, *others], stdout=log, stderr=log, timeout=3600)
             except subprocess.TimeoutExpired:
                 pass
         if j['status'] != 'recorded' or len(self.job(j['id'])['videos']) != len(videos):
@@ -394,6 +431,13 @@ class Factory:
         elif r['status'] == 'retake':
             self.move(i, 'retake', wanted=r['lines'] + r['unclear'])
             self.line.say(bot.retake(pack, r['lines'], r['unclear']))
+        elif r['status'] == 'other':                 # the recording reads another script that he has: it moves there
+            home, name = os.path.join(self.home, r['id']), f'rec_{len(self.job(r["id"])["videos"]) + 1}{os.path.splitext(j["videos"][-1])[1]}'
+            os.makedirs(home, exist_ok=True)
+            os.replace(os.path.join(self.home, i, j['videos'][-1]), os.path.join(home, name))
+            self.move(i, 'retake' if j['videos'][1:] else 'sent', videos=j['videos'][:-1])
+            self.add_video(r['id'], os.path.join(home, name))
+            self.line.say(f'🎬 التسجيل ده بتاع حلقة "{self.packs[r["id"]]["title"]}"، فبعملها هي.')
         elif r['status'] == 'problem':
             self.move(i, 'retake', wanted=None, videos=[])
             self.line.say(f'⚠️ {r["message"]}')
@@ -464,6 +508,7 @@ def main():
                 if f.restart:
                     line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
                     return                           # launchd starts the new version within half a minute
+            f.read_aloud()
             busy = f.build_one()
             quiet = 0
         except KeyboardInterrupt:

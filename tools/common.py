@@ -1,5 +1,5 @@
 """Shared constants and small helpers for the Box to Box factory."""
-import json, os, re, subprocess, urllib.request
+import hashlib, json, os, re, subprocess, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODELS = os.path.join(ROOT, 'models')
@@ -9,9 +9,11 @@ BAR = 240 / BPM          # one bar of music, in seconds
 DROP_LEAD_BARS = 4       # the build-up before the key moment is always the last 4 bars
 
 MODEL_FILES = {
-    # name: (url, size in bytes that we expect at least)
+    # name: (url, size in bytes that we expect at least, sha256 when the address could serve another file one day)
     'listen.onnx': ('https://huggingface.co/onnx-community/wav2vec2-base-960h-ONNX/resolve/729c1a6730fb549c20a1c73a3d3f96f11020225e/onnx/model.onnx', 370_000_000),
     'face.task': ('https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task', 3_000_000),
+    'voice.onnx': ('https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/kokoro-v1.0.fp16.onnx', 177_000_000, 'c1610a859f3bdea01107e73e50100685af38fff88f5cd8e5c56df109ec880204'),
+    'voices.bin': ('https://github.com/thewh1teagle/kokoro-onnx/releases/download/model-files-v1.0/voices-v1.0.bin', 28_000_000, 'bca610b8308e8d99f32e6fe4197e7ec01679264efed0cac9140fe9c29f1fbf7d'),
 }
 
 
@@ -22,13 +24,17 @@ class Stop(Exception):
 def model(name):
     """Path of a model file; downloads it once."""
     path = os.path.join(MODELS, name)
-    url, least = MODEL_FILES[name]
+    url, least, *sha = MODEL_FILES[name]
     if not (os.path.exists(path) and os.path.getsize(path) >= least):
         os.makedirs(MODELS, exist_ok=True)
         print('downloading', name)
         urllib.request.urlretrieve(url, path + '.part')
         if os.path.getsize(path + '.part') < least:
             raise RuntimeError(f'{name}: the download is incomplete')
+        if sha:
+            with open(path + '.part', 'rb') as f:
+                if hashlib.file_digest(f, 'sha256').hexdigest() != sha[0]:
+                    raise RuntimeError(f'{name}: this is not the file that we tested')
         os.replace(path + '.part', path)
     return path
 

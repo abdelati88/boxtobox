@@ -49,10 +49,16 @@ class Line:
     def video(self, path, caption, buttons):
         """curl streams the file, so a 40 MB video does not sit in memory. The key goes in through stdin, not the command line."""
         rows = json.dumps([[dict(text=t, data=d) for t, d in row] for row in buttons], ensure_ascii=False)
-        p = subprocess.run(['curl', '-sS', '-m', '600', '--fail-with-body', '-H', '@-', '--form-string', f'caption={caption}', '--form-string', f'buttons={rows}', '-F', f'video=@{path};type=video/mp4', f'{self.base}/video'],
-                           input=f'x-worker-key: {self.key}\n', capture_output=True, text=True)
+        self.upload('video', f'video=@{path};type=video/mp4', caption=caption, buttons=rows)
+
+    def voice(self, path, caption, title):
+        self.upload('voice', f'audio=@{path};type=audio/mp4;filename="script.m4a"', caption=caption, text=title)
+
+    def upload(self, where, file, **words):
+        said = [x for k, v in words.items() for x in ('--form-string', f'{k}={v}')]
+        p = subprocess.run(['curl', '-sS', '-m', '600', '--fail-with-body', '-H', '@-', *said, '-F', file, f'{self.base}/{where}'], input=f'x-worker-key: {self.key}\n', capture_output=True, text=True)
         if p.returncode:
-            raise RuntimeError('the video did not reach n8n: ' + (p.stdout or p.stderr)[-300:])
+            raise RuntimeError(f'the {where} did not reach n8n: ' + (p.stdout or p.stderr)[-300:])
 
     def fetch(self, file_id, out):
         data = self.ask('file', dict(file_id=file_id), raw=True, timeout=300)
