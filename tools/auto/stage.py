@@ -10,6 +10,7 @@ Marks: star (ring and name), rival (red ring, "name": true adds the name), run, 
 tag (a short text next to a player), meter (metres and seconds, real tracking only), arrow (only in the last line). `word` makes a mark wait for a word.
 """
 import itertools
+import json
 import os
 import re
 import sys
@@ -88,7 +89,51 @@ class Stage:
             raise Bad(f'line {k + 1} has no word "{w}"')
         return f'{k + 1}:{key}'
 
+    def mend(self):
+        """Mistakes of form that need no new answer from the writer. From his third answer on (`round`) also what costs only a mark."""
+        late, need = self.st.get('round', 0) >= 2, dict(star=('who',), rival=('who',), run=('who', 'from', 'to'), meter=('who', 'from', 'to'), arrow=('who', 'from', 'to'), ball=('from', 'to'), gap=('a', 'b'), space=('who', 'at'), tag=('who', 'text'))
+        for k, x in enumerate(self.lines):
+            self.use(k)
+            there = lambda w: bool(re.sub(r"[^a-z0-9']", '', str(w).lower())) and any(v.startswith(re.sub(r"[^a-z0-9']", '', str(w).lower())) for v in words(x))
+            x['sync'] = [s for s in x.get('sync', []) if there(s[0])]
+            if (k == 0 or self.looks_back(k)) and self.at(x['to']) < self.at(x['from']):                 # he named the two ends of the part the wrong way round
+                x['from'], x['to'] = x['to'], x['from']
+            marks = []
+            for q in x.get('marks', []):
+                who = re.split(r'[\s,]+', str(q.get('who') or '').strip())
+                if q.get('do') == 'gap' and len(who) == 2 and not (q.get('a') and q.get('b')):
+                    q['a'], q['b'] = who
+                if q.get('do') == 'arrow' and not self.looks_back(k):                                    # the same way of a man or the ball, drawn while it happens
+                    q['do'] = 'ball' if q.get('who') == 'ball' else 'run'
+                if q.get('do') in ('run', 'meter', 'space', 'tag') and who == ['ball']:
+                    q['do'] = 'ball'
+                if q.get('word') and not there(q['word']):
+                    q.pop('word')
+                if any(not q.get(n) and q.get(n) != 0 for n in need.get(q.get('do'), ())):               # half a mark is no mark
+                    continue
+                if late and q['do'] in need:
+                    if q['do'] in ('star', 'rival'):
+                        q['who'] = ' '.join(w for w in who if w in self.by)
+                    if not all(q[n] in self.by or (q['do'] == 'arrow' and q[n] == 'ball') or (q['do'] in ('star', 'rival') and q[n]) for n in need[q['do']] if n in ('who', 'a', 'b')):
+                        continue
+                marks.append(q)
+            x['marks'] = marks
+            if late and x.get('say') and len(x['say'].split()) != len(x['text'].split()) and not re.search(r'\d', x['text']):
+                x.pop('say')
+        for k in range(1, self.g if self.g is not None and late else 0):                                 # until the goal time only goes forward
+            x, before = self.lines[k], self.lines[k - 1]
+            a, b = self.at(x['from']), self.at(x['to'])
+            c = max(a, self.at(before['to'])) if k > 1 else a
+            d = min(max(b, c), self.at(self.touch))
+            c = min(c, d)
+            if abs(c - a) > 1e-6:
+                x['from'] = c
+            if abs(d - b) > 1e-6:
+                x['to'] = d
+        self.use(0)
+
     def check(self):
+        self.mend()
         few, many = self.room
         if not few <= self.n <= many or not 4 <= self.g <= self.n - 2:
             raise Bad(f'a story has {few} to {many} lines: 4 to {many - 2} before the {self.called}, at least one right after it, and the lesson last')
@@ -188,7 +233,7 @@ class Stage:
                     self.who(w, f'line {k + 1}')
                     marked.append(w)
                     self.mark(k, begin, end, k='ring', who=w, **(dict(tone='red', solid=True) if do == 'rival' else {}))
-                    if len(several) == 1 and (do == 'star' or q.get('name')):
+                    if len(several) == 1 and (do == 'star' or q.get('name')) and not q.get('quiet'):
                         self.mark(k, begin, end, k='label', who=w, text=q.get('text') or self.name(w), tone='red' if do == 'rival' else 'peach')
             elif do in ('run', 'meter'):
                 w = self.who(q['who'], f'line {k + 1}')
@@ -298,7 +343,7 @@ class Stage:
                 for when, m in spots:
                     who, pts = self.points(k, m)
                     side = float(np.clip(-pts[:, 0].mean() * .18, -5, 5)) if not wide else 0.0
-                    look, D, el = self.fit(pts, least=50 if wide else 40, side=side)
+                    look, D, el = self.fit(pts, least=50 if wide else 40, most=170 if wide else 130, side=side)      # the last picture may have to show the whole way from one box to the other
                     if before and abs(D - before) < 5 and not wide:       # small zooms only make the picture nervous
                         D = max(D, before)
                     before = D
@@ -429,6 +474,60 @@ class Stage:
         out['show'] = clean(self.show, ('line', 'line_set'))
         return out
 
+    @property
+    def jumps(self):
+        """Does the picture cut after line 1?"""
+        a, b = self.lines[0], self.lines[1]
+        self.use(0)
+        return self.n > 1 and abs(self.at(b['from']) - self.at(a['to'])) > .35
+
+    def looks_back(self, k):
+        """A line that shows a part of the move again."""
+        return k == self.n - 1
+
+    def trim(self, pack):
+        """A line that looks back may ask for more of the move than its words have time for. Then it starts a little later. True when a line changed."""
+        done = set()
+        for v, a, _ in speeds(pack, speak.pretend(pack)):
+            k = int(a.split(':')[0]) - 1 if ':' in a else 0
+            if v <= FASTEST or k in done or not (self.looks_back(k) or (k == 0 and self.jumps)):
+                continue
+            self.use(k)
+            x = self.lines[k]
+            end = self.at(x['to'])
+            x['from'] = round(end - (end - self.at(x['from'])) * (FASTEST - .1) / v, 3)
+            x['sync'] = [s for s in x.get('sync', []) if self.at(s[1]) >= x['from']]
+            done.add(k)
+        return bool(done)
+
+    def soften(self, pack):
+        """From the third answer on: a mark that does not fit goes, and the story stays. True when something went."""
+        if self.st.get('round', 0) < 2:
+            return False
+        less = False
+        for rate in (.88, 1.0, 1.15):
+            tl = speak.pretend(pack, rate)
+            for n, who in gone(tl, direct.props(pack, tl)[1]).items():
+                for x in self.lines[max(0, n - 2):n + 1]:                                                # a mark that stays belongs to the line before too
+                    keep = []
+                    for q in x.get('marks', []):
+                        if q['do'] in ('star', 'rival'):
+                            q = dict(q, who=' '.join(w for w in re.split(r'[\s,]+', q['who'].strip()) if w not in who))
+                        if (q.get('who') or 'ball') in who or q.get('a') in who or q.get('b') in who or q.get('who') == '':
+                            continue
+                        keep.append(q)
+                    less |= keep != x.get('marks', [])
+                    x['marks'] = keep
+        for x in self.lines if not less else ():
+            keep = [q for q in x.get('marks', []) if not (q['do'] in ('tag', 'gap', 'arrow') and q.get('text') in self.crowded)]
+            less |= len(keep) != len(x.get('marks', []))
+            x['marks'] = keep
+        for x in self.lines if not less else ():     # names that lie on each other: the first one stays
+            named = [q for q in x.get('marks', []) if q['do'] in ('star', 'rival') and not q.get('quiet') and q['who'] in self.by and (q.get('text') or self.name(q['who'])) in self.crowded]
+            for q in named[1:]:
+                q['quiet'] = less = True
+        return less
+
     def hold(self):
         """Silence before the goal: long enough to see the last touch."""
         a, b = self.at(self.lines[self.g - 1]['to']), self.at(self.touch)
@@ -436,13 +535,31 @@ class Stage:
 
 
 def speeds(pack, tl):
-    """How fast the move plays at every word it is tied to: [(times real life, where)]."""
+    """How fast the move plays at every word it is tied to: [(times real life, from this word, to that word)]."""
     begins = [when(tl, x['from']) for x in pack['shots']] + [tl['dur']]
     out = []
     for x, b in zip(pack['shots'], begins[1:]):
         ks = [(when(tl, e, b), m, e) for e, m in x['play']]
-        out += [((q[1] - p[1]) / max(q[0] - p[0], .04), f'between "{p[2]}" and "{q[2]}"') for p, q in zip(ks, ks[1:])]
+        out += [((q[1] - p[1]) / max(q[0] - p[0], .04), p[2], q[2]) for p, q in zip(ks, ks[1:])]
     return out
+
+
+def too_fast(pack, tl):
+    return [f'between "{a}" and "{b}" the move would play {v:.1f} times faster than real life (at most {FASTEST}). Show a shorter part there, or say more words' for v, a, b in speeds(pack, tl) if v > FASTEST]
+
+
+def gone(tl, info):
+    """{number of the line: marked players who do not fit into its picture}"""
+    rows = {}
+    for _, who, t, _, _ in info['out_of_picture']:
+        n = max((w['scene'] for w in tl['words'] if w['start'] <= t), default=0) + 1
+        rows.setdefault(n, []).append(who)
+    return rows
+
+
+def outside(tl, info):
+    """The same for the writer, so that he knows what to change."""
+    return [f'line {n}: {", ".join(dict.fromkeys(who))} would be outside the picture. Mark only people who are near each other there, or show a shorter part of the move' for n, who in sorted(gone(tl, info).items())]
 
 
 def audit(pack, seconds=(20, 40)):
@@ -456,9 +573,8 @@ def audit(pack, seconds=(20, 40)):
             out.append(f'at reading speed {rate}: {e}')
             continue
         if rate == 1.0:
-            out += [f'{where} the move would play {v:.1f} times faster than real life (at most {FASTEST}). Show a shorter part there, or say more words' for v, where in speeds(pack, tl) if v > FASTEST]
-        if info['out_of_picture']:
-            out.append('these marked players leave the picture (mark, player, second, x, y): ' + str(info['out_of_picture'][:4]))
+            out += too_fast(pack, tl)
+        out += outside(tl, info)
         if not seconds[0] < tl['dur'] < seconds[1]:
             out.append(f'the episode is {tl["dur"]:.0f} seconds; it should be {seconds[0] + 4} to {seconds[1] - 4}')
     return list(dict.fromkeys(out))
@@ -466,8 +582,12 @@ def audit(pack, seconds=(20, 40)):
 
 def make(story, scene, moments, acts, head, room=(6, 9), seconds=(20, 40)):
     """The episode file, or Bad with what the writer has to change."""
-    s = Stage(story, scene, moments, acts, room)
-    pack = s.pack(head)
+    story = json.loads(json.dumps(story))
+    for _ in range(4):
+        s = Stage(story, scene, moments, acts, room)
+        pack = s.pack(head)
+        if not s.trim(pack) and not s.soften(pack):
+            break
     bad = audit(pack, seconds) + ([f'texts lie on top of each other: {sorted(set(s.crowded))}. Use fewer or shorter texts there'] if s.crowded else [])
     if bad:
         raise Bad('; '.join(bad))

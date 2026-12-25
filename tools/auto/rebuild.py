@@ -72,6 +72,7 @@ class Move:
         self.phase = 'counter' if q.get('phase') == 'counter' else 'settled'
         self.line = {'att': str(q.get('back_line_att', 4)), 'def': str(q.get('back_line_def', 4))}
         self.block = BLOCK[q.get('block') or 'mid']
+        self.men = {t: int(np.clip(q.get('men_' + t) or 11, 7, 11)) for t in ('att', 'def')}      # ten after a red card
         self.people = {p['id']: p for p in q['people']}
         self.gentle = q.get('round', 0) >= 2           # the writer has tried twice: now everything that can be repaired is repaired
         self.slow, self.drag = {}, {}                # extra seconds: a man keeps the ball longer, a pass is slower
@@ -90,8 +91,8 @@ class Move:
         bad = []
         for team in ('att', 'def'):
             field, keepers = [[p for p in self.people.values() if p['team'] == team and (p.get('pos', '').upper() == 'GK') == gk] for gk in (False, True)]
-            if len(field) > 10 or len(keepers) > 1:
-                bad.append(f'team "{team}" has more than eleven players')
+            if len(field) > self.men[team] - 1 or len(keepers) > 1:
+                bad.append(f'team "{team}" has more than {"eleven" if self.men[team] == 11 else self.men[team]} players')
         for i, s in enumerate(self.steps, 1):
             try:
                 self.check_step(i, s)
@@ -375,7 +376,8 @@ class Move:
                     if hit:
                         free.remove(hit)
                         self.role[p['id']] = hit
-            for x in free + ([] if any(self.role.get(p['id']) == 'GK' for p in mine) else ['GK']):
+            gone = [x for x in ('AM', 'RF', 'CF', 'LF', 'RDM', 'LDM', 'LW', 'RW', 'CB', *free) if x in free][:11 - self.men[team]]      # a team with ten men gives up a place in front
+            for x in [x for x in free if x not in gone] + ([] if any(self.role.get(p['id']) == 'GK' for p in mine) else ['GK']):
                 i = ('a' if team == 'att' else 'd') + '_' + x.lower()
                 self.people[i] = dict(id=i, name='', number='', team=team, pos=x, extra=True)
                 self.role[i] = x
