@@ -123,12 +123,16 @@ class Factory:
             self.keep()
             return j
 
+    def beats(self, pack, now):
+        """A new match goes before a play or an older match that he has not started to record. A match gets old, a play does not."""
+        old = self.packs[now['id']]
+        return pack['kind'] == 'match' and now['status'] == 'sent' and (old['kind'] == 'play' or old.get('day', '') < pack.get('day', ''))
+
     # ---- what n8n should send at nine o'clock, even if this Mac is asleep
     def morning(self):
-        j = self.waiting()
-        if j:
+        j, p = self.waiting(), self.upcoming()
+        if j and not (p and p['id'] not in self.s['jobs'] and self.beats(p, j)):
             return bot.card(self.packs[j['id']], again=True)
-        p = self.upcoming()
         return bot.card(p) if p else None
 
     # ---- messages
@@ -152,7 +156,10 @@ class Factory:
         pass
 
     def on_sent(self, e):                            # n8n sent the morning card by itself
-        if e['id'] in self.packs and not self.waiting():
+        now = self.waiting()
+        if e['id'] in self.packs and not (now and now['id'] == e['id']):
+            if now and now['status'] == 'sent':
+                self.move(now['id'], 'later')
             self.move(e['id'], 'sent', voice=False)
 
     def on_text(self, e):
@@ -302,8 +309,8 @@ class Factory:
         pack = self.packs.get(r.get('id'))
         if pack:
             now = self.waiting()
-            if now and pack['kind'] == 'match' and self.packs[now['id']]['kind'] == 'play':
-                self.move(now['id'], 'later')        # a match gets old, a play does not
+            if now and self.beats(pack, now):
+                self.move(now['id'], 'later')
                 now = None
             if asked or (pack['kind'] == 'match' and not now and datetime.datetime.now(CAIRO).hour >= 9):
                 self.offer(pack)
@@ -348,6 +355,12 @@ class Factory:
             return self.line.say('ماشي. اكتب "تحديث" في أي وقت.')
         if update.has(version):                      # he pressed the button twice
             return self.line.say('التحديث ده متركّب بالفعل ✓')
+        if self.maker and self.maker.poll() is None:                    # a restart would throw away what it has written
+            return self.line.say('⏳ بكتب حلقة دلوقتي. أول ما توصلك، دوس "ركّبه" تاني.')
+        update.fetch()
+        new = update.news()
+        if new and new[0] != version:                # there is a newer one by now: he sees what it brings and presses once more
+            return self.offer_update(asked=True)
         self.line.say('⏳ بركّب التحديث...')
         if update.install(version):
             self.line.say('✅ التحديث اتركّب.')
@@ -507,10 +520,10 @@ def main():
     day, quiet = None, 0
     while True:
         try:
-            today = datetime.datetime.now(CAIRO).date()
-            if today != day:
+            now = datetime.datetime.now(CAIRO)
+            if day is None or (now.date() != day and now.hour >= 9):      # at the start, then every morning: nobody wants a message at midnight
                 f.daily()
-                day = today
+                day = now.date()
             f.youtube_reminder()
             f.look_for_new()
             r = line.ask('pull', dict(seen=f.s['seen'], next=f.morning()))
