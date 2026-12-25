@@ -5,6 +5,7 @@ import json
 import os
 import secrets
 import socket
+import subprocess
 import sys
 import time
 import urllib.error
@@ -13,6 +14,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import bot
 
 PATH = os.path.join(bot.CONFIG, 'worker.json')
+BOT = 'https://t.me/boxtobox_factory_bot'
 
 
 def works(cfg):
@@ -35,9 +37,17 @@ def main():
         base = base or cfg['base']
     if not base.startswith('https://') and not base.startswith('http://127.0.0.1'):
         raise SystemExit('محتاج رابط n8n. انسخ الأمر كامل زي ما Claude كتبهولك.')
+    # A bot may not write to someone who never pressed Start, so that comes first.
+    print(f'\n   1. Open {BOT} and press Start.\n      افتح البوت ودوس Start.\n\n   2. Come back here and press Enter.\n      ارجع هنا ودوس Enter.', flush=True)
+    if sys.platform == 'darwin':
+        subprocess.run(['open', BOT])
+    try:
+        input()
+    except EOFError:
+        pass
     cfg = dict(base=base, key=secrets.token_urlsafe(32))
     code = bot.Line(cfg).ask('pair', dict(key=cfg['key'], name=socket.gethostname().removesuffix('.local')))['code']
-    print(f'\n   افتح البوت على تليجرام. لو الرقم اللي فيه هو {code} دوس "أيوه".\n', flush=True)
+    print(f'\n   Number: {code}\n   لو نفس الرقم وصلك في البوت، دوس "أيوه".\n', flush=True)
     for _ in range(200):
         time.sleep(3)
         if works(cfg):
