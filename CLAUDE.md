@@ -1,7 +1,7 @@
 # Box to Box factory: rules for anyone (or any AI) who works on this code
 
 1. **Nothing is published without the owner's button in Telegram.** `ok:` only unlocks the YouTube buttons. Never call `youtube_upload.py` yourself.
-2. **Never press Execute or Test Workflow in n8n.** It moves the Telegram webhook to test mode and the bot goes silent. Change `n8n/*.js`, run `python3 n8n/build_workflow.py`, test, then update the live workflow.
+2. **Never press Execute or Test Workflow in n8n.** It moves the Telegram webhook to test mode and the bot goes silent. Change `n8n/*.js`, run `python3 n8n/build_workflow.py`, test, then update the live workflow. n8n's Import from File drops the workflow settings, so check them there: time zone Africa/Cairo (or nine o'clock comes at another hour), and successful runs not saved (the Mac asks for news all day).
 3. **No secrets in this repository.** The Mac's key lives in `~/.config/box-to-box/` (mode 600). The bot token lives in n8n Credentials. The real workflow file (`*.real.json`) holds the owner's chat id and the secret address, so it is never committed.
 4. **Keep it apart from the tech factory.** Own bot, own workflow, own config folder, own YouTube token, own background service (`com.boxtobox.factory`).
 5. **Every number in a script is measured or reported.** Plays: only numbers from the measured facts of that goal. Matches: scorer, minute and score come from Wikipedia's API, everything else from match reports whose quotes our own program found on at least two websites. The card asks him to watch the goal first. Positions of a match goal are approximate, and the video says so.
