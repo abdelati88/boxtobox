@@ -959,6 +959,132 @@
     },
     {
       "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/voice",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-40",
+      "name": "Mac: Voice",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1960
+      ],
+      "webhookId": "b2b-voice"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Mac proves who it is with the key that the owner approved in Telegram. Then its message is made ready for Telegram.\nconst s = $getWorkflowStaticData('global'), item = $input.first(), q = item.json;\nif (!s.key || q.headers?.['x-worker-key'] !== s.key) return [{json: {ok: false, code: 401}}];\nconst b = q.body ?? {}, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst buttons = (typeof b.buttons === 'string' ? JSON.parse(b.buttons || '[]') : b.buttons ?? []).flat();\nreturn [{json: {ok: true, code: 200, chat: 'OWNER_CHAT_ID', text: html(b.text), caption: html(b.caption).slice(0, 1024), pressable: buttons.length === 2, b: buttons, file_id: b.file_id ?? ''}, binary: item.binary}];\n"
+      },
+      "id": "b2b-41",
+      "name": "Check Key (Voice)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1960
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-42",
+      "name": "Known Mac? (Voice)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1960
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAudio",
+        "chatId": "={{ $json.chat }}",
+        "binaryData": true,
+        "binaryPropertyName": "audio",
+        "additionalFields": {
+          "caption": "={{ $json.caption }}",
+          "parse_mode": "HTML",
+          "performer": "Box to Box",
+          "title": "={{ $json.text }}"
+        }
+      },
+      "id": "b2b-43",
+      "name": "Send Voice",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        1960
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"not paired\"}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-44",
+      "name": "Refuse (Voice)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        2070
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b2b-45",
+      "name": "Done (Voice)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        1960
+      ]
+    },
+    {
+      "parameters": {
         "content": "## 1 · رسايلك وزرايرك\nأي حاجة تكتبها أو تدوسها بتوصل هنا. البوت بيسمعك انت بس.",
         "height": 480,
         "width": 960,
@@ -1035,6 +1161,22 @@
       "position": [
         -60,
         1450
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 6 · السكريبت مسموع\nالماك بيقراه بصوت إنجليزي عشان تسمع النبرة.",
+        "height": 380,
+        "width": 1220,
+        "color": 2
+      },
+      "id": "b2b-note-6",
+      "name": "Note 6",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        1870
       ]
     }
   ],
@@ -1364,6 +1506,57 @@
         [
           {
             "node": "Is This Your Mac?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: Voice": {
+      "main": [
+        [
+          {
+            "node": "Check Key (Voice)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Key (Voice)": {
+      "main": [
+        [
+          {
+            "node": "Known Mac? (Voice)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Mac? (Voice)": {
+      "main": [
+        [
+          {
+            "node": "Send Voice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse (Voice)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Voice": {
+      "main": [
+        [
+          {
+            "node": "Done (Voice)",
             "type": "main",
             "index": 0
           }

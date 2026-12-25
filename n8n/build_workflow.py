@@ -96,9 +96,17 @@ def build(owner='OWNER_CHAT_ID', slug='SECRET_WORD', credential='CREDENTIAL_ID')
     c = code('New Mac', 'pair.js', 240, 1520)
     ok = when('Ask Owner?', '={{ $json.ok }}', 480, 1520)
     link(h, c), link(c, answer('Tell Mac', 480, 1660, '={{ JSON.stringify($json.body) }}')), link(c, ok), link(ok, message('Is This Your Mac?', 720, 1520, (0,), (1,)))
+    # 8. the script read aloud
+    h = hook('Mac: Voice', 'voice', 1960)
+    c = code('Check Key (Voice)', 'check_key.js', 240, 1960)
+    ok = when('Known Mac? (Voice)', '={{ $json.ok }}', 480, 1960)
+    x = telegram('Send Voice', 720, 1960, {'operation': 'sendAudio', 'chatId': '={{ $json.chat }}', 'binaryData': True, 'binaryPropertyName': 'audio',
+                                           'additionalFields': {'caption': '={{ $json.caption }}', 'parse_mode': 'HTML', 'performer': 'Box to Box', 'title': '={{ $json.text }}'}})
+    link(h, c), link(c, ok), link(ok, x, 0), link(ok, answer('Refuse (Voice)', 720, 2070, '{"error":"not paired"}'), 1), link(x, answer('Done (Voice)', 960, 1960, '{"ok":true}', 200))
     for k, (text, y, tall, wide) in enumerate((('## 1 · رسايلك وزرايرك\nأي حاجة تكتبها أو تدوسها بتوصل هنا. البوت بيسمعك انت بس.', -260, 480, 960), ('## 2 · سكريبت كل يوم 9 الصبح\nبيتبعت حتى لو الماك مقفول.', 230, 260, 960), ('## 3 · الماك بيسأل: فيه جديد؟', 480, 230, 720),
-                                                  ('## 4 · الماك بيبعتلك رسالة أو فيديو، أو بيطلب تسجيلك', 710, 720, 1460), ('## 5 · ربط ماك جديد\nمفيش جهاز بيتربط غير لما تدوس أيوه.', 1450, 370, 960))):
-        nodes.append(dict(parameters={'content': text, 'height': tall, 'width': wide, 'color': [5, 4, 6, 7, 3][k]}, id=f'b2b-note-{k + 1}', name=f'Note {k + 1}', type='n8n-nodes-base.stickyNote', typeVersion=1, position=[-60, y]))
+                                                  ('## 4 · الماك بيبعتلك رسالة أو فيديو، أو بيطلب تسجيلك', 710, 720, 1460), ('## 5 · ربط ماك جديد\nمفيش جهاز بيتربط غير لما تدوس أيوه.', 1450, 370, 960),
+                                                  ('## 6 · السكريبت مسموع\nالماك بيقراه بصوت إنجليزي عشان تسمع النبرة.', 1870, 380, 1220))):
+        nodes.append(dict(parameters={'content': text, 'height': tall, 'width': wide, 'color': [5, 4, 6, 7, 3, 2][k]}, id=f'b2b-note-{k + 1}', name=f'Note {k + 1}', type='n8n-nodes-base.stickyNote', typeVersion=1, position=[-60, y]))
     return dict(name='Box to Box Factory', nodes=nodes, connections=links, pinData={}, settings={'executionOrder': 'v1', 'timezone': 'Africa/Cairo', 'saveDataSuccessExecution': 'none', 'saveManualExecutions': False})
 
 
