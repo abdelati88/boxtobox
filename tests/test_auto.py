@@ -267,9 +267,77 @@ class Auto(unittest.TestCase):
         self.assertIn('Tactic Lab: "Why Chelsea wait" https://y.com/1', prompts['research 1'])
         self.assertIn('Maguire does not play for Arsenal F.C. now', prompts['topic script 2'])
         self.assertIn('Haaland is in no fact', prompts['topic script 2'])
+        checks = [q for t, q, _ in self.asked if t == 'topic fact check']
+        self.assertTrue(checks and all('ONE EXAMPLE' in q for q in checks))        # the checker knows that nobody claims that this move happened
         with_goal = copy.deepcopy(self.good)         # an idea about scoring ends with a real shot
         q = dict(writer.story(with_goal, True), about='def')
         self.assertEqual(topic.Topic(p['researched']).move(q)['kits']['def']['shirt'], match.SHIRTS['Arsenal F.C.'][0])                    # a topic about pressing: the club is the other colour
+
+    def test_ten_men(self):
+        q = writer.tidy(self.topic() and self.good)
+        ids = lambda **more: [p['id'] for p in rebuild.rebuild(dict(q, **more))[0]['players']]
+        team = lambda rows, t, *said: [i for i in rows if i.startswith(t) or i in said]
+        ours = ('keeper', 'lcb', 'rcb', 'six', 'ten')
+        self.assertEqual([len(team(ids(), 'a_', *ours)), len(team(ids(), 'd_', 'striker'))], [11, 11])
+        less = ids(men_att=10, men_def=9)
+        self.assertEqual([len(team(less, 'a_', *ours)), len(team(less, 'd_', 'striker'))], [10, 9])
+        self.assertTrue({'d_lb', 'd_lcb', 'd_rcb', 'd_rb', 'd_gk'} <= set(less))                                                  # they give up places in front, never at the back
+        with self.assertRaises(stage.Bad) as e:
+            crowd = [dict(id=f'x{i}', name='Player', team='att', pos='CM') for i in range(6)]
+            rebuild.rebuild(dict(q, men_att=10, people=q['people'] + crowd))
+        self.assertIn('more than 10 players', str(e.exception))
+
+    def test_the_last_look_fits(self):
+        """The last line shows the whole move again. When it is long, the picture gets wider and the move starts later, and nobody has to write it again."""
+        with open(os.path.join(ROOT, 'tests', 'data', 'topic_rodri.json'), encoding='utf-8') as f:
+            q = nulls(json.load(f), topic.SCHEMA)
+        brain.fits(q, topic.SCHEMA)
+        t = topic.Topic(dict(facts=['Barcelona have ten men, Rodri stands between García and Cubarsí, and Cancelo, Koundé, Pedri and Raphinha play'], pages=[], label='Rodri at Barcelona', club=None, opponent=None))
+        story = dict(writer.story(q, True), round=0)
+        self.assertEqual(topic.check_shape(story) + t.check_people(story) + writer.check_numbers(story['lines'], t.allowed), [])
+        m, before = t.move(story), json.dumps(story, sort_keys=True)
+        p = stage.make(story, m['scene'], m['moments'], m['acts'], dict(id='topic-x', kind='topic', kits=m['kits'], credit='x'), topic.ROOM, topic.SECONDS)
+        self.assertEqual((stage.audit(p, topic.SECONDS), json.dumps(story, sort_keys=True)), ([], before))
+        self.assertGreater(p['shots'][-1]['play'][0][1], 0)
+        worse = copy.deepcopy(story)                 # two men who are seventy metres apart do not fit into one picture of the story
+        worse['lines'][4]['marks'] = [dict(do='star', who='rodri'), dict(do='star', who='d_gk')]
+        with self.assertRaises(stage.Bad) as e:
+            stage.make(worse, m['scene'], m['moments'], m['acts'], dict(id='topic-x', kind='topic', kits=m['kits'], credit='x'), topic.ROOM, topic.SECONDS)
+        self.assertRegex(str(e.exception), 'line 5: .*would be outside the picture')
+
+    def test_small_mistakes_need_no_new_answer(self):
+        self.topic()
+        t = topic.Topic(dict(facts=['x'], pages=[], label='Press', club=None, opponent=None))
+
+        def film(change, turn):
+            q = copy.deepcopy(self.good)
+            change(q)
+            q = writer.story(q, True, turn)
+            m = t.move(q)
+            return stage.make(q, m['scene'], m['moments'], m['acts'], dict(id='topic-x', kind='topic', kits=m['kits'], credit='x'), topic.ROOM, topic.SECONDS), q
+        mark = lambda do, **more: nulls(dict(do=do, **more), writer.MARK)
+
+        def form(q):                                 # half a mark, an arrow in the middle, a word that is not there, and the key line counted wrong
+            q['lines'][3]['marks'] += [mark('gap', who='lcb'), mark('arrow', who='striker', **{'from': 's1'}, to='e2', text='run'), mark('star', who='rcb', word='banana')]
+            q['lines'][8].update({'from': 'key', 'to': 'e3'})
+            q['goal_after'] = 5
+        p, q = film(form, 0)
+        self.assertEqual((q['goal_after'], p['drop']['before']), (6, 6))
+        self.assertNotIn('link', {s['k'] for s in p['show']})
+
+        def loose(q):                                # somebody who is nowhere, somebody far away, a text for a whole page, time that jumps back
+            q['lines'][2]['marks'] += [mark('star', who='nobody')]
+            q['lines'][4]['marks'] += [mark('star', who='d_gk'), mark('tag', who='six', text='a very long sentence here')]
+            q['lines'][3]['from'] = 'start'
+        with self.assertRaises(stage.Bad) as e:
+            film(loose, 0)
+        self.assertIn('line 4 goes back in time', str(e.exception))
+        p, q = film(loose, 2)                        # the third time our program repairs it
+        self.assertEqual(stage.audit(p, topic.SECONDS), [])
+        self.assertNotIn('d_gk', {s.get('who') for s in p['show']})
+
+    def test_signs(self):
+        self.assertEqual([topic.sign(x) for x in ('Chelsea: build-up', "Chelsea's build-up under Xabi Alonso", ' Rodri  at Barcelona ')], ['Chelsea: build-up', "Chelsea's build-up", 'Rodri at Barcelona'])
 
     def test_numbers_of_a_topic(self):
         self.topic()
