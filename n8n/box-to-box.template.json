@@ -1,0 +1,1381 @@
+{
+  "name": "Box to Box Factory",
+  "nodes": [
+    {
+      "parameters": {
+        "updates": [
+          "message",
+          "callback_query"
+        ],
+        "additionalFields": {}
+      },
+      "id": "b2b-01",
+      "name": "Telegram Trigger",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "b2b-telegram",
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Every message and button press lands here. Only the owner is heard. Real work waits in a list until the Mac picks it up.\nconst OWNER = 'OWNER_CHAT_ID', PAGE = 'http://localhost:8799', MB = 1024 * 1024;\nconst s = $getWorkflowStaticData('global');\nconst u = $input.first().json, q = u.callback_query, m = u.message ?? {};\nif (String((q?.from ?? m.from ?? {}).id ?? '') !== OWNER || (m.chat && m.chat.type !== 'private')) return [];\nif ((s.updates ?? []).includes(u.update_id)) return [];                    // Telegram sometimes repeats itself\ns.updates = [...(s.updates ?? []), u.update_id].slice(-20);\n\nconst add = (e) => { s.seq = Math.max(Date.now(), (s.seq ?? 0) + 1); s.events = [...(s.events ?? []), {seq: s.seq, ...e}].slice(-50); };\nconst asleep = Date.now() - (s.lastPull ?? 0) > 180000;\nconst out = {chat: OWNER, callback: q?.id ?? '', toast: '', text: ''};\nconst nap = '💤 الماك شكله مقفول. افتحه، وأنا هبدأ لوحدي.';\n\nif (q) {\n  const d = String(q.data ?? '');\n  if (d.startsWith('pair:')) {\n    const p = s.pairing, yes = Boolean(p) && d === 'pair:' + p.code && Date.now() - p.at < 600000;\n    if (yes) { s.key = p.key; s.lastPull = Date.now(); }\n    s.pairing = null;\n    out.toast = yes ? 'اتربط' : 'اتلغى';\n    out.text = yes ? '✅ الماك اتربط بالبوت.\\n\\nاكتب \"جديد\" وأنا أبعتلك أول سكريبت. وبعد كده هيجيلك واحد كل يوم الساعة 9.' : 'اتلغى. محدش اتربط.';\n  } else {\n    add({type: 'button', data: d});\n    out.toast = asleep ? 'وصل. هنفّذها أول ما الماك يفتح' : 'تمام';\n  }\n} else {\n  const v = m.video ?? m.video_note ?? (/^video\\//.test(m.document?.mime_type ?? '') ? m.document : null);\n  if (v && v.file_size > 20 * MB) {\n    out.text = `الفيديو ${Math.round(v.file_size / MB)} ميجا، وتليجرام مش بيخلّي البوت ينزّل أكتر من 20.\\n\\nابعته كفيديو عادي مش File، أو سجّل من الماك: ${PAGE}`;\n  } else if (v) {\n    add({type: 'video', file_id: v.file_id});\n    out.text = 'وصلني التسجيل ✓' + (asleep ? '\\n\\n' + nap : ' هبعتلك الحلقة أول ما تخلص.');\n  } else if (/\\.json$/i.test(m.document?.file_name ?? '')) {\n    add({type: 'document', file_id: m.document.file_id});\n    if (asleep) out.text = nap;\n  } else if (m.text && !/^\\/start/.test(m.text)) {\n    add({type: 'text', text: m.text.slice(0, 500)});\n    if (asleep) out.text = nap;\n  } else if (m.text) {\n    out.text = s.key ? 'أهلًا 👋 اكتب \"جديد\" وأنا أبعتلك سكريبت دلوقتي.' : 'أهلًا 👋 أنا بوت Box to Box. ناقص بس تربطني بالماك.';\n  } else {\n    out.text = 'ابعتلي فيديو وانت بتقرا السكريبت، أو اكتب \"جديد\".';\n  }\n}\nreturn [{json: out}];\n"
+      },
+      "id": "b2b-02",
+      "name": "Read Update",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.callback !== \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-03",
+      "name": "Button?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "callback",
+        "queryId": "={{ $json.callback }}",
+        "additionalFields": {
+          "text": "={{ $json.toast }}"
+        }
+      },
+      "id": "b2b-04",
+      "name": "Answer Button",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        -100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.text !== \"\" }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-05",
+      "name": "Has Reply?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-06",
+      "name": "Instant Reply",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "id": "b2b-07",
+      "name": "Every Day 9:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Nine o'clock: send the script that the Mac left here.\nconst s = $getWorkflowStaticData('global'), today = $now.setZone('Africa/Cairo').toISODate();\nif (!s.key || s.sentDay === today) return [];\ns.sentDay = today;\nconst n = s.next, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nif (!n) {\n  const off = Date.now() - (s.lastPull ?? 0) > 6 * 3600000;\n  return [{json: {chat: 'OWNER_CHAT_ID', pressable: false, text: off ? '☀️ مش قادر أبعت سكريبت النهارده، لأن الماك مقفول من فترة. افتحه واكتب \"جديد\".' : '☀️ خلصت كل الحلقات الجاهزة 👏 قول لـ Claude يجهّزلك غيرها.'}}];\n}\ns.next = null;\ns.seq = Math.max(Date.now(), (s.seq ?? 0) + 1);\ns.events = [...(s.events ?? []), {seq: s.seq, type: 'sent', id: n.id}];\nreturn [{json: {chat: 'OWNER_CHAT_ID', text: html(n.text), pressable: true, b: n.buttons.flat()}}];\n"
+      },
+      "id": "b2b-08",
+      "name": "Today's Script",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.pressable }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-09",
+      "name": "Script Ready?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        320
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[0].data }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.b[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[1].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-10",
+      "name": "Send Script",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        280
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-11",
+      "name": "Say Why Not",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/pull",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-12",
+      "name": "Mac: Pull",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        560
+      ],
+      "webhookId": "b2b-pull"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Mac asks: anything new? It gets the waiting messages, and leaves tomorrow's script here so that it is sent even if the Mac sleeps.\nconst s = $getWorkflowStaticData('global'), q = $input.first().json;\nif (!s.key || q.headers?.['x-worker-key'] !== s.key) return [{json: {code: 401, body: {error: 'not paired'}}}];\nconst b = q.body ?? {}, all = s.events ?? [], left = all.filter((e) => e.seq > (b.seen ?? 0));\nif (left.length !== all.length) s.events = left;\nif (JSON.stringify(b.next ?? null) !== JSON.stringify(s.next ?? null)) s.next = b.next ?? null;\nif (Date.now() - (s.lastPull ?? 0) > 60000) s.lastPull = Date.now();       // written rarely, so it cannot collide with a new message\nreturn [{json: {code: 200, body: {events: left}}}];\n"
+      },
+      "id": "b2b-13",
+      "name": "Hand Over",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-14",
+      "name": "Give Events",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        560
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/send",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-15",
+      "name": "Mac: Send",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        800
+      ],
+      "webhookId": "b2b-send"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Mac proves who it is with the key that the owner approved in Telegram. Then its message is made ready for Telegram.\nconst s = $getWorkflowStaticData('global'), item = $input.first(), q = item.json;\nif (!s.key || q.headers?.['x-worker-key'] !== s.key) return [{json: {ok: false, code: 401}}];\nconst b = q.body ?? {}, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst buttons = (typeof b.buttons === 'string' ? JSON.parse(b.buttons || '[]') : b.buttons ?? []).flat();\nreturn [{json: {ok: true, code: 200, chat: 'OWNER_CHAT_ID', text: html(b.text), caption: html(b.caption).slice(0, 1024), pressable: buttons.length === 2, b: buttons, file_id: b.file_id ?? ''}, binary: item.binary}];\n"
+      },
+      "id": "b2b-16",
+      "name": "Check Key (Send)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-17",
+      "name": "Known Mac? (Send)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"not paired\"}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-18",
+      "name": "Refuse (Send)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        910
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.pressable }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-19",
+      "name": "With Buttons?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        720,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b2b-20",
+      "name": "Done (Send)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        800
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[0].data }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.b[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[1].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-21",
+      "name": "Send With Buttons",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        740
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-22",
+      "name": "Send Text",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        960,
+        860
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/video",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-23",
+      "name": "Mac: Video",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1040
+      ],
+      "webhookId": "b2b-video"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Mac proves who it is with the key that the owner approved in Telegram. Then its message is made ready for Telegram.\nconst s = $getWorkflowStaticData('global'), item = $input.first(), q = item.json;\nif (!s.key || q.headers?.['x-worker-key'] !== s.key) return [{json: {ok: false, code: 401}}];\nconst b = q.body ?? {}, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst buttons = (typeof b.buttons === 'string' ? JSON.parse(b.buttons || '[]') : b.buttons ?? []).flat();\nreturn [{json: {ok: true, code: 200, chat: 'OWNER_CHAT_ID', text: html(b.text), caption: html(b.caption).slice(0, 1024), pressable: buttons.length === 2, b: buttons, file_id: b.file_id ?? ''}, binary: item.binary}];\n"
+      },
+      "id": "b2b-24",
+      "name": "Check Key (Video)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-25",
+      "name": "Known Mac? (Video)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"not paired\"}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-26",
+      "name": "Refuse (Video)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1150
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendVideo",
+        "chatId": "={{ $json.chat }}",
+        "binaryData": true,
+        "binaryPropertyName": "video",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[0].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[1].data }}"
+                    }
+                  },
+                  {
+                    "text": "={{ $json.b[2].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[2].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "caption": "={{ $json.caption }}",
+          "parse_mode": "HTML",
+          "width": 1080,
+          "height": 1920
+        }
+      },
+      "id": "b2b-27",
+      "name": "Send Video",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        1040
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"ok\":true}",
+        "options": {
+          "responseCode": 200
+        }
+      },
+      "id": "b2b-28",
+      "name": "Done (Video)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        1040
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/file",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-29",
+      "name": "Mac: File",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1280
+      ],
+      "webhookId": "b2b-file"
+    },
+    {
+      "parameters": {
+        "jsCode": "// The Mac proves who it is with the key that the owner approved in Telegram. Then its message is made ready for Telegram.\nconst s = $getWorkflowStaticData('global'), item = $input.first(), q = item.json;\nif (!s.key || q.headers?.['x-worker-key'] !== s.key) return [{json: {ok: false, code: 401}}];\nconst b = q.body ?? {}, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst buttons = (typeof b.buttons === 'string' ? JSON.parse(b.buttons || '[]') : b.buttons ?? []).flat();\nreturn [{json: {ok: true, code: 200, chat: 'OWNER_CHAT_ID', text: html(b.text), caption: html(b.caption).slice(0, 1024), pressable: buttons.length === 2, b: buttons, file_id: b.file_id ?? ''}, binary: item.binary}];\n"
+      },
+      "id": "b2b-30",
+      "name": "Check Key (File)",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-31",
+      "name": "Known Mac? (File)",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "{\"error\":\"not paired\"}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-32",
+      "name": "Refuse (File)",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        1390
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $json.file_id }}"
+      },
+      "id": "b2b-33",
+      "name": "Get File",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        1280
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "respondWith": "binary",
+        "options": {}
+      },
+      "id": "b2b-34",
+      "name": "Give File",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        1280
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "SECRET_WORD/pair",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b2b-35",
+      "name": "Mac: Pair",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        1520
+      ],
+      "webhookId": "b2b-pair"
+    },
+    {
+      "parameters": {
+        "jsCode": "// A new Mac wants to work with this bot. Nothing happens until the owner presses yes in Telegram.\nconst s = $getWorkflowStaticData('global'), b = $input.first().json.body ?? {};\nif (!/^[\\w-]{40,100}$/.test(b.key ?? '')) return [{json: {ok: false, code: 400, body: {error: 'bad key'}}}];\nif (s.pairing && Date.now() - s.pairing.at < 15000) return [{json: {ok: false, code: 429, body: {error: 'wait a few seconds'}}}];\nconst code = String(Math.floor(100000 + Math.random() * 900000)), name = String(b.name ?? 'Mac').replace(/[^\\p{L}\\p{N} ._-]/gu, '').slice(0, 40);\ns.pairing = {key: b.key, code, at: Date.now()};\nreturn [{json: {ok: true, code: 200, body: {code}, chat: 'OWNER_CHAT_ID', text: `🔗 جهاز اسمه \"${name}\" عايز يشتغل مع البوت.\\n\\nالرقم اللي المفروض يكون ظاهر على الماك: ${code}\\n\\nلو هو نفس الرقم، دوس أيوه.`,\n  b: [{text: '✅ أيوه، ده الماك بتاعي', data: 'pair:' + code}, {text: '❌ لأ', data: 'pair:no'}]}}];\n"
+      },
+      "id": "b2b-36",
+      "name": "New Mac",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        1520
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "version": 2,
+            "leftValue": "",
+            "caseSensitive": true,
+            "typeValidation": "strict"
+          },
+          "conditions": [
+            {
+              "id": "c",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b2b-37",
+      "name": "Ask Owner?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        480,
+        1520
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "responseCode": "={{ $json.code }}"
+        }
+      },
+      "id": "b2b-38",
+      "name": "Tell Mac",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        1660
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $json.chat }}",
+        "text": "={{ $json.text }}",
+        "replyMarkup": "inlineKeyboard",
+        "inlineKeyboard": {
+          "rows": [
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[0].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[0].data }}"
+                    }
+                  }
+                ]
+              }
+            },
+            {
+              "row": {
+                "buttons": [
+                  {
+                    "text": "={{ $json.b[1].text }}",
+                    "additionalFields": {
+                      "callback_data": "={{ $json.b[1].data }}"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "additionalFields": {
+          "parse_mode": "HTML",
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "b2b-39",
+      "name": "Is This Your Mac?",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        720,
+        1520
+      ],
+      "credentials": {
+        "telegramApi": {
+          "id": "CREDENTIAL_ID",
+          "name": "Box to Box Bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "## 1 · رسايلك وزرايرك\nأي حاجة تكتبها أو تدوسها بتوصل هنا. البوت بيسمعك انت بس.",
+        "height": 480,
+        "width": 960,
+        "color": 5
+      },
+      "id": "b2b-note-1",
+      "name": "Note 1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · سكريبت كل يوم 9 الصبح\nبيتبعت حتى لو الماك مقفول.",
+        "height": 260,
+        "width": 960,
+        "color": 4
+      },
+      "id": "b2b-note-2",
+      "name": "Note 2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        230
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · الماك بيسأل: فيه جديد؟",
+        "height": 230,
+        "width": 720,
+        "color": 6
+      },
+      "id": "b2b-note-3",
+      "name": "Note 3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        480
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4 · الماك بيبعتلك رسالة أو فيديو، أو بيطلب تسجيلك",
+        "height": 720,
+        "width": 1460,
+        "color": 7
+      },
+      "id": "b2b-note-4",
+      "name": "Note 4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        710
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5 · ربط ماك جديد\nمفيش جهاز بيتربط غير لما تدوس أيوه.",
+        "height": 370,
+        "width": 960,
+        "color": 3
+      },
+      "id": "b2b-note-5",
+      "name": "Note 5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -60,
+        1450
+      ]
+    }
+  ],
+  "connections": {
+    "Telegram Trigger": {
+      "main": [
+        [
+          {
+            "node": "Read Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read Update": {
+      "main": [
+        [
+          {
+            "node": "Button?",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Has Reply?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Button?": {
+      "main": [
+        [
+          {
+            "node": "Answer Button",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Reply?": {
+      "main": [
+        [
+          {
+            "node": "Instant Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every Day 9:00": {
+      "main": [
+        [
+          {
+            "node": "Today's Script",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Today's Script": {
+      "main": [
+        [
+          {
+            "node": "Script Ready?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Script Ready?": {
+      "main": [
+        [
+          {
+            "node": "Send Script",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Say Why Not",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: Pull": {
+      "main": [
+        [
+          {
+            "node": "Hand Over",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hand Over": {
+      "main": [
+        [
+          {
+            "node": "Give Events",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: Send": {
+      "main": [
+        [
+          {
+            "node": "Check Key (Send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Key (Send)": {
+      "main": [
+        [
+          {
+            "node": "Known Mac? (Send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Mac? (Send)": {
+      "main": [
+        [
+          {
+            "node": "With Buttons?",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse (Send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "With Buttons?": {
+      "main": [
+        [
+          {
+            "node": "Send With Buttons",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Send Text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send With Buttons": {
+      "main": [
+        [
+          {
+            "node": "Done (Send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Text": {
+      "main": [
+        [
+          {
+            "node": "Done (Send)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: Video": {
+      "main": [
+        [
+          {
+            "node": "Check Key (Video)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Key (Video)": {
+      "main": [
+        [
+          {
+            "node": "Known Mac? (Video)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Mac? (Video)": {
+      "main": [
+        [
+          {
+            "node": "Send Video",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse (Video)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Video": {
+      "main": [
+        [
+          {
+            "node": "Done (Video)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: File": {
+      "main": [
+        [
+          {
+            "node": "Check Key (File)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Key (File)": {
+      "main": [
+        [
+          {
+            "node": "Known Mac? (File)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known Mac? (File)": {
+      "main": [
+        [
+          {
+            "node": "Get File",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Refuse (File)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get File": {
+      "main": [
+        [
+          {
+            "node": "Give File",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mac: Pair": {
+      "main": [
+        [
+          {
+            "node": "New Mac",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Mac": {
+      "main": [
+        [
+          {
+            "node": "Tell Mac",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Ask Owner?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Owner?": {
+      "main": [
+        [
+          {
+            "node": "Is This Your Mac?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "pinData": {},
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Africa/Cairo",
+    "saveDataSuccessExecution": "none",
+    "saveManualExecutions": false
+  }
+}
