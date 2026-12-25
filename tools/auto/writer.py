@@ -9,7 +9,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
 import rebuild
 import stage
-from brain import NUMBER, PLACE, TEXT, WHOLE, YES, arr, ask, maybe, obj, one_of, tidy
+from brain import NUMBER, PLACE, TEXT, WHOLE, YES, NoBrain, arr, ask, maybe, obj, one_of, tidy
 from wiki import plain
 
 ROUNDS = 5
@@ -25,12 +25,13 @@ MOVE = dict(phase=one_of('settled', 'counter'), back_line_att=WHOLE, back_line_d
             guards=arr(obj(who=TEXT, of=TEXT, at=TEXT, gap=NUMBER, side=one_of('goal side', 'behind', 'left', 'right', 'in front')), 0, 8), free=arr(obj(who=TEXT, at=TEXT, gap=NUMBER), 0, 4))
 PLAY_SCHEMA, MATCH_SCHEMA = obj(**STORY), obj(**MOVE, **STORY)
 CHECK = obj(problems=arr(obj(line=WHOLE, claim=TEXT, why=TEXT), 0, 12))
+START = obj(options=arr(TEXT, 4, 6), line=LINE)
 
 VOICE = """THE VIDEO: vertical, about 30 seconds, one goal, one lesson. A football fan from Egypt reads your lines aloud, in simple English, next to a board where small players act out the move.
 
 THE LINES
 - 8 lines (7 or 9 are allowed), 55 to 78 words together, 3 to 14 words each. `goal_after` = how many lines come before the goal, usually 6. Then one very short line at the goal, and the last line.
-- Line 1 stops the thumb: a surprising true detail or a question. No greeting, no "in this video". What it says must be visible in its picture.
+- Line 1 stops the thumb: a surprising true detail or a question. No greeting, no "in this video", and never just the names of the teams (the board shows them all the time). It does not tell how the goal is scored. What it says must be visible in its picture.
 - The next lines tell the move in order, one action per line. The last line before the goal ends with tension.
 - The line at the goal is 1 to 5 words ("Roof of the net. 3-1.").
 - The last line starts with "So" and tells a player what to copy.
@@ -66,6 +67,22 @@ BOARD = """THE BOARD. Nobody measured this goal, so you place it from the report
 - `guards`: where a described defender is at a moment: gap metres from somebody (side: goal side, behind, left, right, in front). `free`: nobody is within gap metres of this player at that moment. Use both only when a fact says it.
 - Moments: "start"; for step number 3: "s3" = the ball reaches him, "e3" = he lets it go; then "shot" (= e of the last step) and "goal".
 - The positions are approximate, so never speak about metres or seconds unless a fact gives the number."""
+
+
+FIRST_LINE = """
+
+THE SCRIPT BELOW IS TRUE AND FINISHED. One job is left: a better line 1. People scroll past in one second, so this line decides everything.
+{script}
+
+Write five different first lines, each with another idea:
+- two true facts that clash: "Man United put five at the back. Four minutes later, Arsenal score."
+- a question that only the goal answers: "Why does nobody follow number 4?"
+- one man to watch, and why: "Watch number 4. The ball is far away from him."
+- the mistake that costs the goal: "Two defenders look at the ball. Nobody looks behind them."
+- what was hard, and what beats it: "Ten men defend this box. One pass is enough."
+Rules: 5 to 14 words, one or two short sentences, words that a learner can say (`say` has the numbers as words, as always). True by the facts, in every detail. It opens a question and does not answer it: do not tell where or how the goal is scored. It is never only the names of the teams, and it does not repeat line 2. If only line 1 said which match this is, the new one names a team inside its sentence.
+Then choose the one that makes somebody who supports neither team stop and wait for the end.
+Return all five in `options`, and the best one as a complete `line`: text, say, `from` and `to` (the moments that show what the words say; any later moment before the goal is allowed), sync, and `marks` that point at it."""
 
 
 def example(name):
@@ -149,6 +166,41 @@ Return problems = [] when everything is supported.""", CHECK)
     return [f'line {p["line"]}: "{p["claim"]}" is not supported by the facts: {p["why"]}' for p in a['problems']]
 
 
+def names_only(text, teams):
+    """Does the line open with nothing but the names of the teams?"""
+    start = plain(re.split(r'[.!?]', text)[0])
+    for t in sorted(teams, key=len, reverse=True):
+        start = start.replace(plain(t), ' ')
+    return not re.search(r'[a-z0-9]', re.sub(r'\b(against|versus|and|vs|v)\b', ' ', start))
+
+
+def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more):
+    """The script is good. One more look at its first line only; if the new one does not pass every check, the old one stays."""
+    script = '\n'.join(f'{i}. {x["text"]}' for i, x in enumerate(answer['lines'], 1)) + '\n\nTHE WHOLE ANSWER\n' + json.dumps(answer, ensure_ascii=False)
+    ask_for = prompt + FIRST_LINE.format(script=script)
+    for turn in range(3):
+        try:
+            a = ask(f'{task} first line {turn + 1}', ask_for, START)
+        except NoBrain:
+            break
+        fresh = story(dict(answer, lines=[a['line'], *answer['lines'][1:]]), names)
+        text, bad, new = fresh['lines'][0]['text'], check_shape(fresh) + check_numbers(fresh['lines'], allowed) + more(fresh), None
+        if not 4 <= len(text.split()) <= 16:
+            bad.append('line 1 should have 5 to 14 words')
+        if not bad:
+            try:
+                new = build(fresh)
+            except stage.Bad as e:
+                bad = [str(e)]
+        if not bad:
+            bad = fact_check(task, fresh['lines'][:1], facts)
+        print('   first line:', text, *(['(refused)', *bad] if bad else []), sep='\n    - ', flush=True)
+        if not bad:
+            return new, fresh
+        ask_for = f'{prompt}{FIRST_LINE.format(script=script)}\n\nYOUR LAST ANSWER\n{json.dumps(a, ensure_ascii=False)}\n\nPROBLEMS WITH IT\n- ' + '\n- '.join(bad) + '\n\nRepair them, or choose another of your lines.'
+    return pack, q
+
+
 # ---- the loop
 def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda q: []):
     """build(story) returns the episode file or raises stage.Bad. Returns (episode, story)."""
@@ -166,7 +218,7 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
         if not bad:
             bad = fact_check(task, q['lines'], facts)
         if not bad:
-            return pack, q
+            return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more)
         tries.append(bad)
         print('   problems:', *bad, sep='\n    - ', flush=True)
         said = f'{prompt}\n\nYOUR LAST ANSWER\n{json.dumps(answer, ensure_ascii=False)}\n\nPROBLEMS WITH IT (found by our program and by a fact checker)\n- ' + '\n- '.join(bad) + '\n\nRepair these problems and return the whole answer again. Keep what was good.'
@@ -207,7 +259,7 @@ EXAMPLE of a good answer (another goal):
 {example('example_match.json')}
 
 THIS GOAL: {match[side]} score. {match['home']} {goal['after']} {match['away']} ({goal['before']} before), minute {goal['minute']}, scorer {goal['full']}. {match['cup']}, {match['day']}. Final score {match['score']}.
-Say early which match it is, in a few words ("Arsenal, Man United.").
+Line 1 or 2 says which match it is, in a few words, inside a sentence.
 Back lines at that time (3 or 4 defenders): {lines}
 FACTS
 {facts}

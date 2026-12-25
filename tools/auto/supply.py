@@ -4,9 +4,11 @@
   supply.py auto --left N      an episode about yesterday's big match, if there was one; otherwise a new play when fewer than KEEP are left
   supply.py match [club]       the newest match (of that club), because he asked for it in the bot
   supply.py play               one more play
+  --used id,id                 match episodes that he has seen already
 
 The episode goes to jobs/made/, and what happened to jobs/made/last.json: {"id": ...} or {"error": code, "why": text}.
 """
+import argparse
 import datetime
 import os
 import re
@@ -54,7 +56,15 @@ def keep(pack):
     return pack['id']
 
 
-def make_match(club=None, asked=False):
+def told(m):
+    """The episode that this match has already, from here or from GitHub."""
+    for folder in (os.path.join(ROOT, 'episodes'), MADE):
+        for f in sorted(os.listdir(folder)) if os.path.isdir(folder) else []:
+            if f.startswith(match.prefix(m)) and f.endswith('.json'):
+                return f[:-5]
+
+
+def make_match(club=None, asked=False, used=()):
     today = datetime.datetime.now(CAIRO).date()
     done = journal()['matches']
     if not asked and any(x.get('made') == today.isoformat() for x in done.values()):
@@ -62,9 +72,11 @@ def make_match(club=None, asked=False):
     found = [m for m in wiki.recent(today, 9 if asked else 1, [club] if club else None) if wiki.tellable(m)]
     if asked:                                        # the newest one first, then the most interesting
         found = sorted(found, key=lambda m: (m['day'], wiki.interest(m)), reverse=True)
-        found = [m for m in found if not done.get(key(m), {}).get('id')] or found
+        found = [m for m in found if told(m) not in used]
+        if found and told(found[0]):                 # written already, and he has not seen it
+            return told(found[0])
     else:
-        found = [m for m in found if wiki.interest(m) >= ENOUGH and not done.get(key(m), {}).get('id') and done.get(key(m), {}).get('tries', 0) < TRIES]
+        found = [m for m in found if wiki.interest(m) >= ENOUGH and not told(m) and done.get(key(m), {}).get('tries', 0) < TRIES]
     if not found:
         raise Nothing('no finished match to tell')
     m = found[0]
@@ -85,7 +97,7 @@ def make_match(club=None, asked=False):
     return i
 
 
-def used():
+def used_goals():
     """Goals of the library that already became an episode."""
     out = set()
     for folder in (os.path.join(ROOT, 'episodes'), MADE):
@@ -103,7 +115,7 @@ def worth(entry):
 
 
 def make_play():
-    j, gone = journal(), used()
+    j, gone = journal(), used_goals()
     left = [plays.load(n) for n in plays.names() if n not in gone and j['plays'].get(n, {}).get('tries', 0) < TRIES]
     if not left:
         raise Nothing('every goal of the library is used')
@@ -119,10 +131,15 @@ def make_play():
 
 
 def run(args):
-    what = args[0] if args else 'auto'
-    left = int(args[args.index('--left') + 1]) if '--left' in args else 0
+    p = argparse.ArgumentParser()
+    p.add_argument('what', nargs='?', default='auto', choices=['auto', 'match', 'play'])
+    p.add_argument('club', nargs='?')
+    p.add_argument('--left', type=int, default=0)
+    p.add_argument('--used', default='')
+    a = p.parse_args(args)
+    what, left = a.what, a.left
     if what == 'match':
-        return dict(kind='match', id=make_match(next((a for a in args[1:] if not a.startswith('--') and not a.isdigit()), None), asked=True))
+        return dict(kind='match', id=make_match(a.club, asked=True, used=set(a.used.split(','))))
     if what == 'play':
         return dict(kind='play', id=make_play())
     try:

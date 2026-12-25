@@ -78,9 +78,14 @@ def research(match):
     raise Bad('not enough readable match reports: ' + '; '.join(bad)[:400])
 
 
-def ident(match, goal):
+def prefix(match):
+    """How the id of every episode about this match begins."""
     w = lambda t: re.sub(r'[^a-z0-9]', '', wiki.plain(short(t)))[:10]
-    return f"match-{match['day'][5:].replace('-', '')}-{w(match['home'])}-{w(match['away'])}-{re.sub('[^a-z0-9]', '', wiki.plain(goal['name']))[:10]}{re.sub('[^0-9]', '', goal['minute'])}"
+    return f"match-{match['day'][5:].replace('-', '')}-{w(match['home'])}-{w(match['away'])}-"
+
+
+def ident(match, goal):
+    return prefix(match) + re.sub('[^a-z0-9]', '', wiki.plain(goal['name']))[:10] + re.sub('[^0-9]', '', goal['minute'])
 
 
 def episode(match):
@@ -98,6 +103,8 @@ def episode(match):
 
     def more(q):
         out = []
+        if writer.names_only(q['lines'][0]['text'], [match['home'], match['away'], short(match['home']), short(match['away'])]):
+            out.append('line 1 starts with nothing but the names of the teams. Start with what is surprising')
         for p in q['people']:
             mine, other = (squads[att], squads[de]) if p['team'] == 'att' else (squads[de], squads[att])
             p['number'] = names[p['id']] = wiki.number(mine, p['name'])
