@@ -1,10 +1,12 @@
-"""Draws a goal that nobody tracked, from a list of what happened. Everything here is approximate, and the video says so.
+"""Draws a goal, or a piece of play, that nobody tracked, from a list of what happened. Everything here is approximate, and the video says so.
 
 The ball follows the steps. The people who matter stand and run where the description says. Everybody else stands where real teams stand
 for that ball position (shape.json, learned from 20 tracked matches), keeps a natural distance, and nobody runs faster than a footballer can.
 
 Places are [side, out] in metres, seen by the attacking team: side = left (-34) to right (+34) of the middle of the goal, out = distance from the goal line.
 Step i is one player's action. Moment s<i> = the ball reaches him (or he starts), e<i> = he lets it go. Then: shot, goal.
+A piece of play that is about something else than a goal ends with "receive": the ball reaches somebody. This moment is called "key", and "last" is the
+moment when the last ball leaves. The director treats them like goal and shot: this is what everything leads to.
 
 Reports have no metres and no seconds, so the writer guesses them, and a guess is often a little wrong. What is only a little wrong is
 repaired here: a run starts earlier or nearer, a pass is slower, somebody keeps the ball for a moment. What is very wrong goes back to the
@@ -33,6 +35,8 @@ PASS = {'pass': (15, 0, .1), 'through ball': (14.5, 0, .1), 'cutback': (15.5, 0,
         'clearance': (13, 1, .4)}
 LOOSE = ('rebound', 'tackle', 'clearance')           # nobody meant this ball to go there: no waiting, no offside
 SHOT = {'shot': 24, 'volley': 23, 'header': 14, 'tap-in': 13, 'chip shot': 12}
+LAST = (*SHOT, 'receive')
+BLOCK = {'high': 17, 'mid': 0, 'low': -8}            # how many metres further up the other team stands than it usually does
 CARRY = {'carry': 5.6, 'dribble': 5.0, 'sprint with the ball': 7.0}
 END = {'left': -2.9, 'right': 2.9, 'middle': 0.3, 'low': .3, 'high': 2.05, 'mid': 1.1}
 POS = {'4': ['LB', 'LCB', 'RCB', 'RB', 'LDM', 'RDM', 'LW', 'AM', 'RW', 'CF'], '3': ['LWB', 'LCB', 'CB', 'RCB', 'RWB', 'LDM', 'RDM', 'LF', 'RF', 'CF']}
@@ -67,9 +71,11 @@ class Move:
         self.q, self.steps = q, q['steps']
         self.phase = 'counter' if q.get('phase') == 'counter' else 'settled'
         self.line = {'att': str(q.get('back_line_att', 4)), 'def': str(q.get('back_line_def', 4))}
+        self.block = BLOCK[q.get('block') or 'mid']
         self.people = {p['id']: p for p in q['people']}
         self.gentle = q.get('round', 0) >= 2           # the writer has tried twice: now everything that can be repaired is repaired
         self.slow, self.drag = {}, {}                # extra seconds: a man keeps the ball longer, a pass is slower
+        self.scored = self.steps[-1].get('do') != 'receive'
         for s in self.steps:                         # a defender who heads the ball away does not pass it
             if self.people.get(s.get('who'), {}).get('team') == 'def' and s.get('do') in PASS and s['do'] not in LOOSE:
                 s['do'] = 'clearance' if PASS[s['do']][1] else 'rebound'
@@ -82,12 +88,24 @@ class Move:
         if len(self.people) != len(self.q['people']) or not all(p['team'] in ('att', 'def') for p in self.people.values()):
             raise Bad('every person needs his own id and team "att" or "def"')
         bad = []
+        for team in ('att', 'def'):
+            field, keepers = [[p for p in self.people.values() if p['team'] == team and (p.get('pos', '').upper() == 'GK') == gk] for gk in (False, True)]
+            if len(field) > 10 or len(keepers) > 1:
+                bad.append(f'team "{team}" has more than eleven players')
         for i, s in enumerate(self.steps, 1):
             try:
                 self.check_step(i, s)
             except Bad as e:
                 bad.append(str(e))
+        for p in self.people.values():               # the pitch the wrong way round is easy to get wrong
+            at = [q for q in (p.get('stands'), *(s.get('at') for s in self.steps if s.get('who') == p['id'])) if q]
+            if p.get('pos', '').upper() == 'GK' and at and all(isinstance(q[1], (int, float)) for q in at) and ((p['team'] == 'att') == (max(q[1] for q in at) < 60)):
+                bad.append(f'{p["id"]} is in the wrong half: the own goal of "att" is at out 105 (its goalkeeper stands at [0, 100]), and the goal of "def" is at out 0')
         f = self.steps[-1]
+        if not self.scored:
+            if bad:
+                raise Bad('; '.join(bad))
+            return
         if len(str(f.get('end', '')).split()) != 2 or not all(x in END for x in f['end'].split()):
             bad.append('the last step needs "end", for example "left low", "right high", "middle mid" (seen by the shooter)')
         if not bad:
@@ -102,10 +120,10 @@ class Move:
         if who not in self.people:
             raise Bad(f'step {i}: "{who}" is not in people')
         last = i == len(self.steps)
-        if self.people[who]['team'] != 'att' and do not in LOOSE:
+        if self.people[who]['team'] != 'att' and do not in (*LOOSE, 'receive'):
             raise Bad(f'step {i}: {who} defends. A defender can only use "tackle", "rebound" (the ball comes back from him) or "clearance" (he heads or kicks it away); the next step is the player who gets that ball')
-        if (do in SHOT) != last or not (do in SHOT or do in PASS or do in CARRY):
-            raise Bad(f'step {i}: "{do}" does not fit here. The last step is one of {list(SHOT)}; the others are one of {list(PASS) + list(CARRY)}')
+        if (do in LAST) != last or not (do in LAST or do in PASS or do in CARRY):
+            raise Bad(f'step {i}: "{do}" does not fit here. The last step is one of {list(LAST)}; the others are one of {list(PASS) + list(CARRY)}')
         spot(s.get('at'), f'step {i} "at"')
         if do in CARRY:
             spot(s.get('to'), f'step {i} "to"')
@@ -140,7 +158,13 @@ class Move:
                 z = .1
             t += hold
             self.m[f'e{i}'] = t
-            if last:
+            if last and not self.scored:             # he has it, and that is the point
+                came = self.steps[i - 2]['do'] in CARRY
+                self.m['goal'], self.m['shot'] = self.m[f's{i}'], self.m[f'e{i - 1}'] - (.4 if came else 0)
+                self.end = t + 1.9
+                self.on = np.array([0, 3.2 if self.people[s['who']]['team'] == 'def' else -min(3.2, max(0, a[1] - 1))])       # he takes it a few steps on, the way his team plays
+                legs.append((t, self.end, a, a + self.on, z, .1, 'carry'))
+            elif last:
                 side, high = s['end'].split()
                 g = np.array([END[side], 0.0])
                 d = max(.22, np.hypot(*(g - a)) / SHOT[do])
@@ -167,18 +191,26 @@ class Move:
             ball[k, :2] = a + (b - a) * run[:, None]
             lift = 4.9 * (t1 - t0) ** 2 * f * (1 - f) if how == 'air' else (.25 * np.sin(np.pi * f) if how == 'shot' else 0)
             ball[k, 2] = z0 + (z1 - z0) * f + lift
-        k = self.t > self.m['goal']
-        f = 1 - np.exp(-(self.t[k] - self.m['goal']) * 6)
-        g = legs[-1]
-        ball[k] = np.c_[np.full(k.sum(), g[3][0]), -1.3 * f, g[5] * (1 - f) + .1 * f]
+        if self.scored:                              # the net stops it
+            k = self.t > self.m['goal']
+            f = 1 - np.exp(-(self.t[k] - self.m['goal']) * 6)
+            g = legs[-1]
+            ball[k] = np.c_[np.full(k.sum(), g[3][0]), -1.3 * f, g[5] * (1 - f) + .1 * f]
         self.ball = ball
 
     def when(self, name, what):
         """Seconds of a moment: "e2", or "e2-0.3"."""
         q = re.fullmatch(r'\s*([a-z]+\d*)\s*(?:([+-])\s*(\d*\.?\d+))?\s*', str(name))
-        if not q or q[1] not in self.m:
-            raise Bad(f'{what}: there is no moment "{name}". Moments: {", ".join(self.m)}')
-        return min(max(self.m[q[1]] + (float(q[3]) * (1 if q[2] == '+' else -1) if q[3] else 0), 0.0), self.m['goal'])
+        known = self.moments()
+        if not q or q[1] not in known:
+            raise Bad(f'{what}: there is no moment "{name}". Moments: {", ".join(known)}')
+        return min(max(known[q[1]] + (float(q[3]) * (1 if q[2] == '+' else -1) if q[3] else 0), 0.0), self.m['goal'])
+
+    def moments(self):
+        """The names that the story uses."""
+        if self.scored:
+            return self.m
+        return {**{k: v for k, v in self.m.items() if k not in ('shot', 'goal', f'e{len(self.steps)}')}, 'last': self.m['shot'], 'key': self.m['goal']}
 
     # ---- people
     def anchors(self):
@@ -194,6 +226,8 @@ class Move:
                 out[s['who']].append((self.m[f'e{i}'], spot(s['to'], '') + foot, True, f'e{i}'))
             elif self.m[f'e{i}'] - self.m[f's{i}'] > .1:
                 out[s['who']].append((self.m[f'e{i}'], a + foot, True, f'e{i}'))
+            if s['do'] == 'receive':
+                out[s['who']].append((self.end - .05, a + self.on + foot, True, 'end'))
         for r in self.q.get('runs', []):
             try:
                 if r.get('who') not in self.people:
@@ -373,7 +407,17 @@ class Move:
         """Where a real player of that role would be, reacting a little late and never in a hurry."""
         p, role = self.people[i], self.role[i]
         side = 'a' if p['team'] == 'att' else 'd'
-        want = self.shape(side, self.line[p['team']], self.phase, role, self.ball[:, :2])
+        if p.get('stands'):                          # the writer built this shape: he holds his place and only moves along with the ball a little
+            want = spot(p['stands'], f'{i} "stands"') + .16 * (self.ball[:, :2] - self.ball[0, :2])
+        else:
+            want = self.shape(side, self.line[p['team']], self.phase, role, self.ball[:, :2])
+            if side == 'd' and role != 'GK' and self.block:                                              # a press starts high, a deep block near the own goal
+                if self.block > 0:                   # the back line comes up most, the strikers are there already
+                    far = np.clip((self.ball[:, 1] - 45) / 40, 0, 1) * np.clip((78 - want[:, 1]) / 40, .15, 1)
+                else:
+                    far = np.clip(self.ball[:, 1] / 40, 0, 1)
+                want = want + np.c_[np.zeros(len(far)), self.block * far]
+                want[:, 1] = np.clip(want[:, 1], 5, np.maximum(self.ball[:, 1] - 12, 6)) if self.block > 0 else np.maximum(want[:, 1], 5)
         rng = np.random.default_rng(sum(map(ord, i)))
         want = want + rng.normal(0, .7, 2) + sum(np.outer(np.sin(self.t * f + rng.uniform(0, 6)), rng.normal(0, .35, 2)) for f in (.7, 1.3)) * (role != 'GK')
         late, top = (.75, 6.4) if side == 'd' else (.95, 5.6)
@@ -394,6 +438,8 @@ class Move:
         far = np.hypot(b[:, 0], b[:, 1])
         step = np.clip(far * .13, .7, 4.2)
         out[:, 0], out[:, 1] = b[:, 0] / np.maximum(far, 1) * step, np.maximum(b[:, 1] / np.maximum(far, 1) * step, .4)
+        if not self.scored:
+            return gaussian_filter1d(out, HZ * .15, axis=0, mode='nearest')
         k = self.t > self.m['shot'] + .12
         f = np.clip((self.t[k] - self.m['shot'] - .12) / max(.35, g - self.m['shot']), 0, 1)
         u, came = self.ball[int(g * HZ)][0], self.ball[int(self.m['shot'] * HZ)][0]
@@ -461,6 +507,8 @@ class Move:
 
     def after(self, path):
         """The scorer runs on after the goal instead of stopping dead."""
+        if not self.scored:
+            return path
         who, k = self.steps[-1]['who'], int(self.m['shot'] * HZ)
         a = path[who][k]
         v = path[who][k] - path[who][max(0, k - HZ // 3)]
@@ -553,9 +601,9 @@ class Move:
             players.append(dict(id=i, n=str(q.get('number') or ''), name=q['name'], team=q['team'], gk=self.role[i] == 'GK', p=np.round(xy, 2).tolist(), d=np.round(d, 2).tolist()))
         acts = []
         for i, s in enumerate(self.steps, 1):
-            if s['do'] not in CARRY and s['do'] not in ('rebound',):
+            if s['do'] not in CARRY and s['do'] not in ('rebound', 'receive'):
                 acts.append(dict(k='head' if s['do'] in ('header', 'header pass') else 'kick', who=s['who'], m=self.m[f'e{i}']))
-        return dict(t0=0.0, fps=FPS, players=players, ball=np.round(take(self.ball), 2).tolist()), self.m, acts
+        return dict(t0=0.0, fps=FPS, players=players, ball=np.round(take(self.ball), 2).tolist()), self.moments(), acts
 
 
 def rebuild(q):

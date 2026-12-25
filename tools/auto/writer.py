@@ -79,13 +79,13 @@ THE SCRIPT BELOW IS TRUE AND FINISHED. One job is left: a better line 1. People 
 
 Write five different first lines, each with another idea:
 - two true facts that clash: "Man United put five at the back. Four minutes later, Arsenal score."
-- a question that only the goal answers: "Why does nobody follow number 4?"
+- a question that only the end answers: "Why does nobody follow number 4?"
 - one man to watch, and why: "Watch number 4. The ball is far away from him."
 - the mistake that costs the goal: "Two defenders look at the ball. Nobody looks behind them."
 - what was hard, and what beats it: "Ten men defend this box. One pass is enough."
-Rules: 5 to 14 words, one or two short sentences, words that a learner can say (`say` has the numbers as words, as always). True by the facts, in every detail. It opens a question and does not answer it: do not tell where or how the goal is scored. It is never only the names of the teams, and it does not repeat line 2. If only line 1 said which match this is, the new one names a team inside its sentence.
+Rules: 5 to 14 words, one or two short sentences, words that a learner can say (`say` has the numbers as words, as always). True by the facts, in every detail. It opens a question and does not answer it: do not tell how it ends. It is never only the names of the teams, and it does not repeat line 2. If only line 1 said which match or team this is, the new one names it inside its sentence.
 Then choose the one that makes somebody who supports neither team stop and wait for the end.
-Return all five in `options`, and the best one as a complete `line`: text, say, `from` and `to` (the moments that show what the words say; any later moment before the goal is allowed), sync, and `marks` that point at it."""
+Return all five in `options`, and the best one as a complete `line`: text, say, `from` and `to` (the moments that show what the words say; any later moment before the goal or key moment is allowed), sync, and `marks` that point at it."""
 
 
 def example(name):
@@ -122,11 +122,11 @@ def check_numbers(lines, allowed):
     return out
 
 
-def check_shape(q, total=(50, 84)):
+def check_shape(q, total=(50, 84), advice=(55, 78)):
     out, lines = [], q['lines']
     n = sum(len(x['text'].split()) for x in lines)
     if not total[0] <= n <= total[1]:
-        out.append(f'all lines together have {n} words; they should have 55 to 78')
+        out.append(f'all lines together have {n} words; they should have {advice[0]} to {advice[1]}')
     if not lines[-1]['text'].lower().startswith('so'):
         out.append('the last line should start with "So"')
     if len(q['title']) > 70:
@@ -134,7 +134,7 @@ def check_shape(q, total=(50, 84)):
     if not re.search(r'[\u0600-\u06ff]', q['why']):
         out.append('"why" must be in Egyptian Arabic')
     if len(lines[q['goal_after']]['text'].split()) > 7 if q['goal_after'] < len(lines) else True:
-        out.append('the first line after the goal should have at most 5 words, and goal_after must count the lines before it')
+        out.append('the line at the goal (or key moment) should have at most 5 words, and goal_after must count the lines before it')
     for k, x in enumerate(lines, 1):
         for m in x.get('marks', []):
             if len(m.get('text') or '') > 16:
@@ -177,7 +177,7 @@ def names_only(text, teams):
     return not re.search(r'[a-z0-9]', re.sub(r'\b(against|versus|and|vs|v)\b', ' ', start))
 
 
-def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more):
+def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape):
     """The script is good. One more look at its first line only; if the new one does not pass every check, the old one stays."""
     script = '\n'.join(f'{i}. {x["text"]}' for i, x in enumerate(answer['lines'], 1)) + '\n\nTHE WHOLE ANSWER\n' + json.dumps(answer, ensure_ascii=False)
     ask_for = prompt + FIRST_LINE.format(script=script)
@@ -187,7 +187,7 @@ def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more
         except NoBrain:
             break
         fresh = story(dict(answer, lines=[a['line'], *answer['lines'][1:]]), names)
-        text, bad, new = fresh['lines'][0]['text'], check_shape(fresh) + check_numbers(fresh['lines'], allowed) + more(fresh), None
+        text, bad, new = fresh['lines'][0]['text'], shape(fresh) + check_numbers(fresh['lines'], allowed) + more(fresh), None
         if not 4 <= len(text.split()) <= 16:
             bad.append('line 1 should have 5 to 14 words')
         if not bad:
@@ -234,7 +234,7 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
         if not bad and not polish:
             return pack, q
         if not bad:
-            return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more)
+            return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more, shape)
         tries.append(bad)
         refused(f'{task} script {turn + 1}', answer, bad)
         print('   problems:', *bad, sep='\n    - ', flush=True)

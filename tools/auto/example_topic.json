@@ -1,0 +1,29 @@
+FACTS OF THE EXAMPLE
+- The team wants to be pressed, because every opponent who runs forward leaves space behind him
+- The goalkeeper stops the ball and waits until the first striker comes
+- The two centre backs stand wide, left and right of the penalty area
+- When the striker runs at the centre back, the holding midfielder comes short behind the striker's back
+- The holding midfielder plays the ball forward with his first touch
+- The number 10 drops into the space behind the press and is free
+
+ANSWER (unused fields, which are null, are left out here to save space)
+{"phase":"settled","about":"att","block":"high","back_line_att":4,"back_line_def":4,
+"people":[{"id":"keeper","name":"Goalkeeper","team":"att","pos":"GK"},{"id":"lcb","name":"Centre back","team":"att","pos":"LCB","stands":[-15,93]},{"id":"rcb","name":"Centre back 2","team":"att","pos":"RCB","stands":[15,93]},{"id":"six","name":"Holding midfielder","team":"att","pos":"RDM"},{"id":"ten","name":"Number 10","team":"att","pos":"AM"},{"id":"striker","name":"Striker","team":"def","pos":"CF"}],
+"steps":[{"who":"keeper","do":"pass","at":[0,99],"first_time":false,"wait":1.6},
+{"who":"lcb","do":"carry","at":[-15,93],"to":[-13,89],"first_time":false,"wait":0},
+{"who":"lcb","do":"pass","at":[-13,89],"first_time":false,"wait":0},
+{"who":"six","do":"pass","at":[-3,80],"first_time":true,"wait":0},
+{"who":"ten","do":"receive","at":[5,60],"first_time":false,"wait":0}],
+"runs":[{"who":"striker","from":[1,80],"to":[-9,89],"start":"s1+0.6","end":"e2"},{"who":"six","from":[4,71],"to":[-3,80],"start":"e1","end":"s4"},{"who":"ten","from":[10,48],"to":[5,60],"start":"e2","end":"key"}],
+"guards":[],"free":[{"who":"ten","at":"key","gap":7}],
+"slug":"wait-for-the-press","title":"Why good teams wait for the press","why":"الفريق بيستنى الضغط بمزاجه، عشان اللي بيجري عليه بيسيب مساحة وراه.","lesson":"Wait until they run at you, then play into the space behind them.","hashtags":["#buildup"],"goal_after":6,
+"lines":[
+{"text":"This goalkeeper stops the ball. He wants you to run at him.","from":"start","to":"s1+0.3","sync":[],"marks":[{"do":"star","who":"keeper"}]},
+{"text":"His centre backs stand very wide, and nobody is in a hurry.","from":"s1+0.3","to":"s1+0.8","sync":[],"marks":[{"do":"star","who":"lcb rcb"}]},
+{"text":"Then the striker loses his patience, and he runs.","from":"s1+0.8","to":"e1","sync":[],"marks":[{"do":"rival","who":"striker","name":true},{"do":"run","who":"striker","from":"s1+0.6","to":"e2"}]},
+{"text":"The ball goes wide, so he has to chase it.","from":"e1","to":"s3","sync":[],"marks":[{"do":"rival","who":"striker","name":true},{"do":"ball","from":"e1","to":"s2"}]},
+{"text":"Now look behind him. The midfielder comes short, and nobody sees it.","from":"s3","to":"s4-0.2","sync":[],"marks":[{"do":"star","who":"six"},{"do":"run","who":"six","from":"e1","to":"s4"}]},
+{"text":"He does not even stop the ball. One touch, forward.","from":"s4-0.2","to":"last","sync":[],"marks":[{"do":"star","who":"six"}]},
+{"text":"Free man.","from":"key","to":"key","sync":[],"marks":[{"do":"star","who":"ten"}]},
+{"text":"The press ran forward, and all this space was behind it.","from":"key","to":"key+0.6","sync":[],"marks":[{"do":"star","who":"ten"},{"do":"space","who":"ten","at":"key"}]},
+{"text":"So don't run away from the press. Wait for it, then play behind it.","from":"e3","to":"key","sync":[],"marks":[{"do":"arrow","who":"ball","from":"e3","to":"s4","word":"wait","text":"1 pass"},{"do":"arrow","who":"ten","from":"e2","to":"key","word":"behind","text":"2 run"}]}]}

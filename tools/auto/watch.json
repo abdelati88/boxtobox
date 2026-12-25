@@ -19,6 +19,7 @@
  {"name": "Tactics Journal", "kind": "site", "at": "https://tacticsjournal.com/feed.xml"},
  {"name": "BBC Sport", "kind": "site", "at": "https://feeds.bbci.co.uk/sport/football/rss.xml"},
  {"name": "The Guardian", "kind": "site", "at": "https://www.theguardian.com/football/rss"},
+ {"name": "Coaches' Voice", "kind": "site", "at": "https://learning.coachesvoice.com/feed/"},
  {"name": "Michael Cox", "kind": "bluesky", "at": "zonal-marking.bsky.social"},
  {"name": "Opta Analyst", "kind": "bluesky", "at": "optaanalyst.optajoe.com"},
  {"name": "The Athletic FC", "kind": "bluesky", "at": "theathleticfc.bsky.social"},

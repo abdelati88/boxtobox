@@ -17,6 +17,7 @@ from stage import Bad
 CREDIT = 'Drawn from match reports. Positions are approximate'
 SHORT = {'Manchester United': 'Man United', 'Manchester City': 'Man City', 'Tottenham Hotspur': 'Tottenham', 'Wolverhampton Wanderers': 'Wolves', 'Brighton & Hove Albion': 'Brighton', 'Newcastle United': 'Newcastle',
          'Nottingham Forest': "Nott'm Forest", 'West Ham United': 'West Ham', 'Leeds United': 'Leeds', 'Paris Saint-Germain': 'PSG', 'Bayern Munich': 'Bayern', 'Borussia Dortmund': 'Dortmund', 'Atlético Madrid': 'Atlético',
+         'Bayer Leverkusen': 'Leverkusen', 'RB Leipzig': 'Leipzig', 'VfB Stuttgart': 'Stuttgart', 'Eintracht Frankfurt': 'Frankfurt', 'Athletic Bilbao': 'Athletic',
          'Leicester City': 'Leicester', 'Ipswich Town': 'Ipswich', 'Coventry City': 'Coventry', 'Hull City': 'Hull', 'Inter Milan': 'Inter', 'AC Milan': 'Milan'}
 # shirt, shorts. Teams that are missing here play in white and dark blue.
 SHIRTS = {'Arsenal F.C.': ('#d3202c', '#fff7ee'), 'Manchester City F.C.': ('#7cc4ee', '#fff7ee'), 'Liverpool F.C.': ('#c8102e', '#c8102e'), 'Manchester United F.C.': ('#d81f26', '#fff7ee'), 'Chelsea F.C.': ('#2347b0', '#2347b0'),
@@ -25,11 +26,23 @@ SHIRTS = {'Arsenal F.C.': ('#d3202c', '#fff7ee'), 'Manchester City F.C.': ('#7cc
           'Wolverhampton Wanderers F.C.': ('#f2a71b', '#1b2233'), 'Nottingham Forest F.C.': ('#c8102e', '#fff7ee'), 'Leeds United F.C.': ('#f3efe6', '#f3efe6'), 'Sunderland A.F.C.': ('#d3202c', '#1b2233'), 'Ipswich Town F.C.': ('#2347b0', '#fff7ee'),
           'Coventry City F.C.': ('#7cc4ee', '#7cc4ee'), 'Hull City A.F.C.': ('#f08a24', '#1b2233'), 'Leicester City F.C.': ('#2347b0', '#fff7ee'), 'Burnley F.C.': ('#7a263a', '#fff7ee'), 'Southampton F.C.': ('#d3202c', '#1b2233'),
           'Real Madrid CF': ('#f3efe6', '#f3efe6'), 'FC Barcelona': ('#8a1f4b', '#1f3f8f'), 'Atlético Madrid': ('#d3202c', '#2347b0'), 'FC Bayern Munich': ('#d3202c', '#d3202c'), 'Borussia Dortmund': ('#f4c430', '#1b2233'),
-          'Paris Saint-Germain FC': ('#1f2a5c', '#1f2a5c'), 'Inter Milan': ('#1f57b8', '#1b2233'), 'AC Milan': ('#b5121b', '#fff7ee'), 'Juventus FC': ('#f3efe6', '#1b2233'), 'SSC Napoli': ('#2f9be0', '#fff7ee')}
+          'Paris Saint-Germain FC': ('#1f2a5c', '#1f2a5c'), 'Inter Milan': ('#1f57b8', '#1b2233'), 'AC Milan': ('#b5121b', '#fff7ee'), 'Juventus FC': ('#f3efe6', '#1b2233'), 'SSC Napoli': ('#2f9be0', '#fff7ee'),
+          'Bayer 04 Leverkusen': ('#d3202c', '#1b2233'), 'RB Leipzig': ('#f3efe6', '#d3202c'), 'VfB Stuttgart': ('#f3efe6', '#f3efe6'), 'Eintracht Frankfurt': ('#23262e', '#23262e'), 'AS Roma': ('#8e1f2f', '#8e1f2f'),
+          'Atalanta BC': ('#1f57b8', '#1b2233'), 'SS Lazio': ('#8fc7ee', '#fff7ee'), 'Como 1907': ('#2a62c9', '#2a62c9'), 'ACF Fiorentina': ('#5b2a86', '#5b2a86'), 'Bologna FC 1909': ('#a3202c', '#1f3f8f'),
+          'Athletic Bilbao': ('#d3202c', '#1b2233'), 'Villarreal CF': ('#f4d430', '#f4d430'), 'Real Betis': ('#1f9a55', '#fff7ee'), 'Sevilla FC': ('#f3efe6', '#f3efe6'), 'Real Sociedad': ('#2a62c9', '#fff7ee')}
+
+
+EMPTY = set('f c fc cf afc a ac as s ss ssc sc sv vfb rb bc 04 1907 1909 club de football'.split())
 
 
 def short(name):
     return SHORT.get(name, re.sub(r'\s+(F\.?C\.?|A\.?F\.?C\.?|CF)$', '', name))
+
+
+def article(name):
+    """The name that we use for a club, for any way to write it: "Chelsea FC" -> "Chelsea F.C."."""
+    core = lambda n: ' '.join(w for w in wiki.plain(n).split() if w not in EMPTY)
+    return next((c for c in SHIRTS if core(c) == core(name)), name) if name else None
 
 
 def rgb(c):
