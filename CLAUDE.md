@@ -4,11 +4,12 @@
 2. **Never press Execute or Test Workflow in n8n.** It moves the Telegram webhook to test mode and the bot goes silent. Change `n8n/*.js`, run `python3 n8n/build_workflow.py`, test, then update the live workflow.
 3. **No secrets in this repository.** The Mac's key lives in `~/.config/box-to-box/` (mode 600). The bot token lives in n8n Credentials. The real workflow file (`*.real.json`) holds the owner's chat id and the secret address, so it is never committed.
 4. **Keep it apart from the tech factory.** Own bot, own workflow, own config folder, own YouTube token, own background service (`com.boxtobox.factory`).
-5. **Every number in a script is measured.** `tools/plays/week1.py` checks each claim against the tracking data (`check(...)`). A claim that cannot be checked is not written.
+5. **Every number in a script is measured or reported.** Plays: only numbers from the measured facts of that goal. Matches: scorer, minute and score come from Wikipedia's API, everything else from match reports whose quotes our own program found on at least two websites. The card asks him to watch the goal first. Positions of a match goal are approximate, and the video says so.
 6. **Render only with the official chrome-headless-shell.** A desktop Chrome drops frames into the video.
 7. **His recordings are private.** `jobs/` and `out/` never leave this Mac except to his own Telegram chat and, after his button, to his own channel.
 8. **New code reaches the Mac only through his "ركّبه" button** (`tools/update.py`), and only if `tests/test_factory.py` passes there. Put one plain Arabic line about the change on top of `NEWS.txt`; he reads it on the button. Files in `episodes/` arrive every day without a question, so they hold data only.
-9. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
+9. **AI only through his own signed-in tools** (`tools/auto/brain.py`: codex, claude, agy), never a paid API key. With the web they may only search and read; without it they get no tools at all. What they return is data: `writer.py`, `rebuild.py` and `stage.py` check it, and a script that fails five times is dropped.
+10. Messages to the owner are short, plain Egyptian Arabic, with one thing to do.
 
 ## Map
 
@@ -21,11 +22,15 @@
 | What the bot says | `tools/bot.py` |
 | The messenger | `n8n/` |
 | Linking YouTube, uploading after his button | `tools/youtube_auth.py`, `tools/youtube_upload.py` |
-| New plays from open data | `tools/plays/week1.py`, preview with `tools/plays/preview.py` |
+| Episodes that write themselves | `tools/auto/supply.py` (what to make today) → `wiki.py` (results), `sources.py` (opens the reports), `writer.py` (prompts and checks), `match.py` |
+| Drawing a goal from a description | `tools/auto/rebuild.py`, with the usual places of real teams in `shape.json` |
+| Camera, timing and labels for a script | `tools/auto/stage.py` |
+| Plays from open data | `library/` (measured goals), `tools/plays/week1.py` and `week2.py` (written by hand), preview with `tools/plays/preview.py` |
+| How is it doing right now | http://localhost:8799/status on the Mac |
 
 ## Tests
 
 ```
-.venv/bin/python tests/test_factory.py        # the whole conversation, without Telegram
+.venv/bin/python tests/test_factory.py        # the whole conversation, without Telegram, and the self-writing part with a pretend AI
 .venv/bin/python tests/test_render.py --all   # one picture of every episode
 ```
