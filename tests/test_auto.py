@@ -20,6 +20,7 @@ import rebuild
 import sources
 import stage
 import supply
+import watch
 import wiki
 import worker
 import writer
@@ -42,7 +43,8 @@ def nulls(x, s):
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'))]
+        watch.HOME, watch.calmly = os.path.join(self.dir, 'watch'), lambda games: watch.ideas()
         supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
             self.games = wiki.matches(None, 'Arsenal F.C.', f.read())
@@ -51,7 +53,7 @@ class Auto(unittest.TestCase):
         sources.verify, wiki.squad = lambda s: [(i, None) for i in range(len(s))], lambda a: SQUADS.get(a, [])
         self.good, text = example('example_match.json', '{"phase"')
         self.good = nulls(self.good, writer.MATCH_SCHEMA)
-        self.found = dict(goal=dict(minute='49', scorer='Kai Havertz'), facts=[dict(text=x, sources=[0, 1]) for x in text.split('ANSWER')[0].split('\n- ')[2:]],
+        self.found = dict(goal=dict(minute='49', scorer='Kai Havertz'), idea=None, facts=[dict(text=x, sources=[0, 1]) for x in text.split('ANSWER')[0].split('\n- ')[2:]],
                           sources=[dict(url='https://a.com/1', site='The Analyst', quote='x'), dict(url='https://b.com/1', site='GOAL', quote='x')], back_line_home=4, back_line_away=5, unsure=['who marked White'], lesson='x')
 
     def tearDown(self):
@@ -117,6 +119,23 @@ class Auto(unittest.TestCase):
         self.assertEqual(stage.audit(p), [])
         self.assertEqual([t for t, _, w in self.asked if w], ['research 1'])                               # only the research may use the web
         worker.check_pack(p)
+
+    def test_an_idea_of_the_analysts(self):
+        """The idea is a hint for the research and gets its credit. The same goal is never told twice."""
+        idea = dict(id='abc', idea='Space over a deep back five', ar='x', strength=4, match='2026-12-20 Arsenal Manchester United', row='', items=[dict(name='Tactic Lab', kind='youtube', title='Five at the back', url='https://www.youtube.com/watch?v=abc')])
+        self.found['idea'] = 0
+        self.answers(self.good)
+        p = match.episode(self.games[0], [idea])
+        self.assertIn('Tactic Lab: "Five at the back"', self.asked[0][1])
+        self.assertIn('Analysts who talk about this idea: Tactic Lab.', p['description'])
+        self.assertEqual(p['idea']['items'], idea['items'])
+        wiki.recent = lambda day, back, clubs=None: self.games[:1]
+        brain.save(os.path.join(watch.HOME, 'ideas.json'), dict(at=0, seen='', ideas=[idea]))
+        self.answers(self.good)
+        with self.assertRaises(stage.Bad):           # episodes/ tells this goal already, and the pretend research finds no other one
+            supply.run(['idea', 'abc'])
+        with self.assertRaises(supply.Nothing):
+            supply.run(['idea', 'gone'])
 
     def test_a_better_first_line(self):
         line = dict(self.good['lines'][0], text='Why does nobody follow number 4?', say='Why does nobody follow number four?')

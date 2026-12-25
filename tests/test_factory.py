@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import urllib.error
 import urllib.parse
@@ -21,8 +22,9 @@ import page
 import update
 import voice
 import worker
+import watch
 import youtube_auth
-from common import Stop
+from common import Stop, save
 
 
 class FakeLine:
@@ -401,6 +403,34 @@ class Talk(unittest.TestCase):
         self.wrote(error='no_ai', why='x')           # nobody asked, so nobody is bothered
         self.assertEqual(len(self.line.sent), n)
 
+    def test_he_asks_what_the_analysts_say(self):
+        made = []
+        self.f.make = lambda *what, asked=False: made.append(what) or True
+        old, watch.HOME, watch.KEY = (watch.HOME, watch.KEY), os.path.join(self.home, 'watch'), os.path.join(self.home, 'x.json')
+        try:
+            self.ev('text', text='أفكار')
+            self.assertEqual(made, [('ideas',)])
+            q = lambda i, m: dict(id=i, idea='x', ar=f'فكرة {i}', strength=3, match=m, row='Arsenal 3–2 Man United', items=[dict(name='Tactic Lab', kind='site', title='t', url='u')])
+            save(os.path.join(watch.HOME, 'ideas.json'), dict(at=time.time(), seen='', ideas=[q('aa', 'm1'), q('bb', None), q('cc', 'm2')]))
+            save(os.path.join(worker.MADE, 'last.json'), dict(kind='ideas'))
+            self.f.asked = True
+            self.f.made()
+            self.assertIn('2. فكرة cc\n(Arsenal 3–2 Man United. بيتكلم عنها: Tactic Lab)', self.line.sent[-1][0])
+            self.ev('text', text='فكرة ٢')
+            self.assertEqual(made[-1], ('idea', 'cc'))
+            self.ev('text', text='فكرة 5')
+            self.assertIn('اختار رقم', self.line.sent[-1][0])
+            self.ev('text', text='مصادر')
+            self.assertIn('Football Made Simple', self.line.sent[-1][0])
+            self.ev('text', text='شيل 1')
+            self.assertIn('شلت Football Made Simple', self.line.sent[-1][0])
+            self.ev('text', text='تويتر')
+            self.assertIn('بفلوس', self.line.sent[-1][0])
+            with self.assertRaises(Stop):
+                self.f.keep_x_key('short')
+        finally:
+            watch.HOME, watch.KEY = old
+
     def test_health_shows_no_secrets(self):
         text = json.dumps(self.f.health(), ensure_ascii=False)
         self.assertNotIn('webhook', text)
@@ -539,6 +569,9 @@ class YouTube(unittest.TestCase):
 
 
 from test_auto import *  # noqa: the update button runs only this file, so it brings the other checks along
+from test_watch import *  # noqa
+from test_long import Long  # noqa
+from test_week import Week  # noqa
 
 if __name__ == '__main__':
     unittest.main()
