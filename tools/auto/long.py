@@ -167,6 +167,7 @@ def loop(task, prompt, schema, check, rounds=4):
         bad = check(a)
         if not bad:
             return a
+        writer.refused(f'{task} {turn + 1}', a, bad)
         print('   problems:', *bad, sep='\n    - ', flush=True)
         said = f'{prompt}\n\nYOUR LAST ANSWER\n{json.dumps(a, ensure_ascii=False)}\n\nPROBLEMS WITH IT\n- ' + '\n- '.join(bad) + '\n\nRepair these problems and return the whole answer again. Keep what was good.'
     raise Bad(f'{task}: ' + ' | '.join(bad)[:500])
@@ -220,9 +221,10 @@ def write_chapter(k, g, plan, before, week):
     head = dict(id=f'{week}-{k + 2}', kind='part', week=week, title=plan['title'], why='', credit=match.CREDIT)
 
     def build(a):
-        return wide.make('goal', a, [g.move(a)], dict(head, sounds={p['name']: p['ipa'][:40] for p in a['people'] if p.get('ipa')}), card=dict(number=str(k + 1), text=g.goal['full'], sub=f'{g.score["after"]}, {g.score["minute"]}'),
-                         note=a['note'], tag=f'{k + 1} / {GOALS}', least=LEAST['goal'])
-    pack, a = writer.write(f'chapter {k + 1}', chapter_prompt(k, g, q['angle'], q['note'], plan['theme'], before), CHAPTER, build, g.text, g.allowed, names=True, more=g.check_people, shape=check_chapter(k), polish=False, but=OK)
+        move = g.move(a)
+        return match.directed(move, lambda: wide.make('goal', a, [move], dict(head, sounds={p['name']: p['ipa'][:40] for p in a['people'] if p.get('ipa')}), card=dict(number=str(k + 1), text=g.goal['full'], sub=f'{g.score["after"]}, {g.score["minute"]}'),
+                                                      note=a['note'], tag=f'{k + 1} / {GOALS}', least=LEAST['goal']))
+    pack, a = writer.write(f'chapter {k + 1}', chapter_prompt(k, g, q['angle'], q['note'], plan['theme'], before), CHAPTER, build, g.text, g.allowed, names=True, more=g.check_people, shape=check_chapter(k), polish=False, but=OK, rounds=7)
     return dict(pack=pack, story=a)
 
 

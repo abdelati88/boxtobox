@@ -1,5 +1,6 @@
 """Writes the script of an episode with the owner's AI tool, and does not believe it: numbers, names, the move, the picture and every claim are checked here.
 If something is wrong the AI gets the list of problems and tries again. If it still is wrong, there is no episode."""
+import datetime
 import json
 import os
 import re
@@ -10,9 +11,11 @@ sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays'
 import rebuild
 import stage
 from brain import NUMBER, PLACE, TEXT, WHOLE, YES, NoBrain, arr, ask, maybe, obj, one_of, tidy
+from common import ROOT, load, save
 from wiki import plain
 
 ROUNDS = 5
+REFUSED = os.path.join(ROOT, 'jobs', 'made', 'refused.json')
 WORDS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split()
 TENS = dict(twenty=20, thirty=30, forty=40, fifty=50, sixty=60, seventy=70, eighty=80, ninety=90)
 
@@ -61,11 +64,11 @@ BOARD = """THE BOARD. Nobody measured this goal, so you place it from the report
   Posts [-3.7,0] and [3.7,0]. Six yard box: side -9..9, out 0..5.5. Penalty spot [0,11]. Box: side -20..20, out 0..16.5. Halfway line out 52.5. Corner flags [-34,0] and [34,0]. 10 yards = 9 m.
 - `people`: only those who matter: everybody who touches the ball in your steps, plus one to three others the story needs (id: short lower-case word; name: surname; ipa: how English commentators say that surname, like "ɡˌɪməɹˈaɪʃ" for Guimarães, null for an ordinary English name; pos: GK, LB, LCB, CB, RCB, RB, LWB, RWB, DM, LDM, RDM, CM, AM, LW, RW, CF). The other players are filled in for you, without names. You can still mark them: "d_" or "a_" plus the place, like d_lcb, d_rb, a_lw (a back line of 3 has lwb lcb cb rcb rwb, a line of 4 has lb lcb rcb rb; in front ldm rdm and lw am rw cf, or lf rf cf with a back line of 3).
 - `steps`: what happens to the ball, one action of one player each, the last 2 to 7 actions before the goal. at = where he does it; the ball goes from there to `at` of the next step.
-  passes: pass, through ball, cutback, low cross, cross, long ball, chip, flick, header pass, corner, free kick, rebound, throw-in, tackle.   with the ball: carry, dribble, sprint with the ball (give `to`; the same player acts next, from that place).
+  passes: pass, through ball, cutback, low cross, cross, long ball, chip, flick, header pass, corner, free kick, throw-in.   what a defender or his goalkeeper can do: tackle, rebound (the ball comes back from him), clearance (he heads or kicks it away, and the next step is who gets it).   with the ball: carry, dribble, sprint with the ball (give `to`; the same player acts next, from that place).
   finish (last step only): shot, volley, header, tap-in, chip shot, with end = side and height seen by the shooter: "left low", "right high", "middle mid"...   first_time: true if he does not stop the ball. wait: extra seconds he keeps it, normally 0.
-- `runs`: runs without the ball that the reports describe or that are needed to arrive (who, from, to, start and end moments). A player covers at most 8 metres in a second.
+- `runs`: runs without the ball that the reports describe or that are needed to arrive (who, from, to, start and end moments). A player covers at most 8 metres in a second, and a pass over 20 metres flies only 1.3 seconds. So a run of 25 metres starts long before the pass: use an earlier moment, not the "e" of the pass.
 - `guards`: where a described defender is at a moment: gap metres from somebody (side: goal side, behind, left, right, in front). `free`: nobody is within gap metres of this player at that moment. Use both only when a fact says it.
-- Moments: "start"; for step number 3: "s3" = the ball reaches him, "e3" = he lets it go; then "shot" (= e of the last step) and "goal".
+- Moments: "start"; for step number 3: "s3" = the ball reaches him, "e3" = he lets it go; then "shot" (= e of the last step) and "goal". You can add seconds: "e3-0.4", "s2+0.5".
 - The positions are approximate, so never speak about metres or seconds unless a fact gives the number."""
 
 
@@ -202,19 +205,30 @@ def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more
 
 
 # ---- the loop
-def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda q: [], shape=check_shape, polish=True, but=''):
+def refused(task, answer, bad):
+    """Keeps the last answers that were not good enough, for whoever repairs the factory: http://localhost:8799/status/refused"""
+    try:
+        old = load(REFUSED) if os.path.exists(REFUSED) else []
+        save(REFUSED, [dict(task=task, at=datetime.datetime.now().isoformat(timespec='seconds'), problems=bad, answer=answer), *old][:12], compact=True)
+    except (OSError, ValueError):
+        pass
+
+
+def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda q: [], shape=check_shape, polish=True, but='', rounds=ROUNDS):
     """build(story) returns the episode file or raises stage.Bad. Returns (episode, story). `shape` checks length and form, `polish` gives line 1 a second look."""
     said, tries = prompt, []
-    for turn in range(ROUNDS):
+    for turn in range(rounds):
         answer = ask(f'{task} script {turn + 1}', said, schema)
-        q = story(answer, names)
+        q = dict(story(answer, names), round=turn)
         bad = shape(q) + check_numbers(q['lines'], allowed) + more(q)
         pack = None
-        if not bad:
-            try:
-                pack = build(q)
-            except stage.Bad as e:
-                bad = [str(e)]
+        try:                                         # everything that is wrong at once: one answer less
+            pack = build(q)
+        except stage.Bad as e:
+            bad.append(str(e))
+        except (ValueError, KeyError, IndexError, TypeError):
+            if not bad:                              # a wrong form can break the drawing; then the form is the problem
+                raise
         if not bad:
             bad = fact_check(task, q['lines'], facts, but)
         if not bad and not polish:
@@ -222,9 +236,10 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
         if not bad:
             return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more)
         tries.append(bad)
+        refused(f'{task} script {turn + 1}', answer, bad)
         print('   problems:', *bad, sep='\n    - ', flush=True)
         said = f'{prompt}\n\nYOUR LAST ANSWER\n{json.dumps(answer, ensure_ascii=False)}\n\nPROBLEMS WITH IT (found by our program and by a fact checker)\n- ' + '\n- '.join(bad) + '\n\nRepair these problems and return the whole answer again. Keep what was good.'
-    raise stage.Bad(f'no good script after {ROUNDS} tries: ' + ' | '.join(tries[-1])[:600])
+    raise stage.Bad(f'no good script after {rounds} tries: ' + ' | '.join(tries[-1])[:600])
 
 
 def play_prompt(entry):
