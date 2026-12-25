@@ -40,8 +40,8 @@ class Stage:
     # the picture: where feet may be, where the middle of the action is, where a text may be, and what it must not cover
     view, safe, aim, pill, busy = direct.TALL, SAFE, (540, 1095), (34, 1046, 660, 1340), [(0, 0, 1080, 675)]
 
-    def __init__(self, story, scene, moments, acts):
-        self.st, self.scene, self.m, self.acts = story, scene, dict(moments), acts
+    def __init__(self, story, scene, moments, acts, room=(6, 9)):
+        self.st, self.scene, self.m, self.acts, self.room = story, scene, dict(moments), acts, room
         self.by = {p['id']: p for p in scene['players']}
         self.last = scene['t0'] + (len(scene['ball']) - 1) / scene['fps']
         self.lines, self.g = story['lines'], story['goal_after']
@@ -50,6 +50,20 @@ class Stage:
 
     def use(self, k):
         """The move that line k shows. A Short has only one; tools/auto/wide.py has several."""
+
+    # what everything leads to: a goal, or in a piece of play without a goal the moment when somebody gets the ball
+    @property
+    def peak(self):
+        return 'goal' if 'goal' in self.m else 'key'
+
+    @property
+    def touch(self):
+        """The last touch before it."""
+        return 'shot' if 'goal' in self.m else 'last'
+
+    @property
+    def called(self):
+        return 'goal' if 'goal' in self.m else 'key moment'
 
     # ---- reading the story
     def at(self, x):
@@ -75,8 +89,9 @@ class Stage:
         return f'{k + 1}:{key}'
 
     def check(self):
-        if not 6 <= self.n <= 9 or not 4 <= self.g <= self.n - 2:
-            raise Bad('a story has 6 to 9 lines: 4 to 7 before the goal, at least one right after it, and the lesson last')
+        few, many = self.room
+        if not few <= self.n <= many or not 4 <= self.g <= self.n - 2:
+            raise Bad(f'a story has {few} to {many} lines: 4 to {many - 2} before the {self.called}, at least one right after it, and the lesson last')
         for k, x in enumerate(self.lines):
             say = (x.get('say') or x['text']).split()
             if len(say) != len(x['text'].split()):
@@ -123,7 +138,7 @@ class Stage:
 
     def plan(self):
         """The shots: which moment of the move is seen at which word."""
-        shot, goal, z = self.at('shot'), self.at('goal'), self.n
+        shot, goal, z = self.at(self.touch), self.at(self.peak), self.n
         self.fresh = ({1} if self.hook else set()) | {self.n - 1}
         flight = min(max(goal - shot, .25), .8)
         main = []
@@ -137,7 +152,7 @@ class Stage:
             main += self.keys(k, 'start' if k == 0 else f'{k + 1}:start{"-0.17" if k == begin else ""}')
         main += [[f'drop-{flight:.2f}', shot], ['drop', goal], [f'{z}:start-0.17', min(self.last, goal + 1.25)]]
         if main[-4][1] > shot + 1e-6:
-            raise Bad(f'line {self.g} must end before the shot (moment "shot")')
+            raise Bad(f'line {self.g} must end before the last touch (moment "{self.touch}")')
         self.shots.append(dict({'from': 'start' if begin == 0 else f'{begin + 1}:start-0.17'}, play=main, cam=[], lines=list(range(begin, z - 1))))
         end = self.keys(z - 1, f'{z}:start-0.17')
         end[-1][0] = 'end'
@@ -297,14 +312,23 @@ class Stage:
             else:
                 keys[0] = dict(keys[0], at=shot['from'])
                 if shot['lines'][-1] >= self.g:      # from the last touch on: the goal
-                    s = direct.at(self.scene['ball'], self.scene, self.at('shot'))[:2]
-                    x = direct.at(self.scene['ball'], self.scene, self.at('goal'))[0]
-                    who = next((a['who'] for a in reversed(self.acts) if a['m'] <= self.at('shot') + .1), None)
-                    pts = np.array([s, (x, 0), (x + 3, 0), (x - 3, 0), direct.at(self.by[who]['p'], self.scene, self.at('goal'))[:2] if who else s])
-                    side = float(np.clip(s[0] * .4, -8, 8))
-                    look, D, el = self.fit(pts, least=38, most=90, side=side, flat=32 if s[1] < 20 else None)
+                    pts, side, near = self.finale()
+                    look, D, el = self.fit(pts, least=38 if near is not None else 44, most=90 if near is not None else 110, side=side, flat=32 if near else None)
                     keys += [[f'drop-{.45:.2f}', *np.round(look, 2).tolist(), round(D, 1), round(el, 1), round(side, 1)], [f'{self.n}:start-0.17', *np.round(look, 2).tolist(), round(D * 1.04, 1), round(el, 1), round(side, 1)]]
             shot['cam'] = keys
+
+    def finale(self):
+        """What the camera shows from the last touch on: the points, the side it looks from, and whether the shot comes from near the goal (None without a goal)."""
+        t0, t1 = self.at(self.touch), self.at(self.peak)
+        s, x = direct.at(self.scene['ball'], self.scene, t0)[:2], direct.at(self.scene['ball'], self.scene, t1)[:2]
+        if self.peak == 'goal':
+            who = next((a['who'] for a in reversed(self.acts) if a['m'] <= t0 + .1), None)
+            return np.array([s, (x[0], 0), (x[0] + 3, 0), (x[0] - 3, 0), direct.at(self.by[who]['p'], self.scene, t1)[:2] if who else s]), float(np.clip(s[0] * .4, -8, 8)), bool(s[1] < 20)
+        there = {p['id']: direct.at(p['p'], self.scene, t1)[:2] for p in self.scene['players']}          # he who gets it, he who gave it, and the two opponents who are nearest
+        order = sorted(there, key=lambda i: np.hypot(*(there[i] - x)))
+        others = [there[i] for i in order[1:] if self.by[i]['team'] != self.by[order[0]]['team']][:2]
+        pts = np.array([s, x, there[order[0]], *others])
+        return pts, float(np.clip(-pts[:, 0].mean() * .18, -5, 5)), None
 
     def half(self, k):
         w = words(self.lines[k])
@@ -395,7 +419,7 @@ class Stage:
             self.mark_line(k)
         self.join()
         out = dict(head, lines=[{k: x[k] for k in ('text', 'say') if x.get(k)} for x in self.lines], moments={}, scene=self.scene, acts=self.acts,
-                   drop=dict(before=self.g, m=self.at('goal'), after=.4, hold=self.hold(), goal=True), cta=dict(text='Follow for the next ' + ('goal' if head.get('kind') == 'match' else 'play'), **{'from': 'end-1.6'}))
+                   drop=dict(before=self.g, m=self.at(self.peak), after=.4, hold=self.hold(), goal=self.peak == 'goal'), cta=dict(text='Follow for the next ' + dict(match='goal', topic='idea').get(head.get('kind'), 'play'), **{'from': 'end-1.6'}))
         tl = speak.pretend(out)
         self.film(tl)
         clean = lambda rows, drop: [{k: v for k, v in r.items() if k not in drop} for r in rows]
@@ -407,8 +431,8 @@ class Stage:
 
     def hold(self):
         """Silence before the goal: long enough to see the last touch."""
-        a, b = self.at(self.lines[self.g - 1]['to']), self.at('shot')
-        return round(min(1.5, max(.55, min(b - a, 1.0) * .8 + min(self.at('goal') - b, .8))), 2)
+        a, b = self.at(self.lines[self.g - 1]['to']), self.at(self.touch)
+        return round(min(1.5, max(.55, min(b - a, 1.0) * .8 + min(self.at(self.peak) - b, .8))), 2)
 
 
 def speeds(pack, tl):
@@ -421,7 +445,7 @@ def speeds(pack, tl):
     return out
 
 
-def audit(pack):
+def audit(pack, seconds=(20, 40)):
     """Problems that a viewer would notice, tried at three reading speeds."""
     out = []
     for rate in (.88, 1.0, 1.15):
@@ -435,16 +459,16 @@ def audit(pack):
             out += [f'{where} the move would play {v:.1f} times faster than real life (at most {FASTEST}). Show a shorter part there, or say more words' for v, where in speeds(pack, tl) if v > FASTEST]
         if info['out_of_picture']:
             out.append('these marked players leave the picture (mark, player, second, x, y): ' + str(info['out_of_picture'][:4]))
-        if not 20 < tl['dur'] < 40:
-            out.append(f'the episode is {tl["dur"]:.0f} seconds; it should be 24 to 36')
+        if not seconds[0] < tl['dur'] < seconds[1]:
+            out.append(f'the episode is {tl["dur"]:.0f} seconds; it should be {seconds[0] + 4} to {seconds[1] - 4}')
     return list(dict.fromkeys(out))
 
 
-def make(story, scene, moments, acts, head):
+def make(story, scene, moments, acts, head, room=(6, 9), seconds=(20, 40)):
     """The episode file, or Bad with what the writer has to change."""
-    s = Stage(story, scene, moments, acts)
+    s = Stage(story, scene, moments, acts, room)
     pack = s.pack(head)
-    bad = audit(pack) + ([f'texts lie on top of each other: {sorted(set(s.crowded))}. Use fewer or shorter texts there'] if s.crowded else [])
+    bad = audit(pack, seconds) + ([f'texts lie on top of each other: {sorted(set(s.crowded))}. Use fewer or shorter texts there'] if s.crowded else [])
     if bad:
         raise Bad('; '.join(bad))
     return pack

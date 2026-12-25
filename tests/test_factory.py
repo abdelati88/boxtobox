@@ -15,6 +15,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+os.environ['B2B_CHECK'] = '1'                      # no check may ask the real AI
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, 'tests'), os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
 import bot
@@ -410,14 +411,26 @@ class Talk(unittest.TestCase):
         try:
             self.ev('text', text='أفكار')
             self.assertEqual(made, [('ideas',)])
-            q = lambda i, m: dict(id=i, idea='x', ar=f'فكرة {i}', strength=3, match=m, row='Arsenal 3–2 Man United', items=[dict(name='Tactic Lab', kind='site', title='t', url='u')])
-            save(os.path.join(watch.HOME, 'ideas.json'), dict(at=time.time(), seen='', ideas=[q('aa', 'm1'), q('bb', None), q('cc', 'm2')]))
+            q = lambda i, m, kind: dict(id=i, idea='x', ar=f'فكرة {i}', kind=kind, strength=3, match=m, row=m and 'Arsenal 3–2 Man United', items=[dict(name='Tactic Lab', kind='site', title='t', url='u')])
+            save(os.path.join(watch.HOME, 'ideas.json'), dict(at=time.time(), seen='', ideas=[q('aa', 'm1', 'goal'), q('bb', None, 'team'), q('cc', None, 'player')]))
             save(os.path.join(worker.MADE, 'last.json'), dict(kind='ideas'))
             self.f.asked = True
             self.f.made()
-            self.assertIn('2. فكرة cc\n(Arsenal 3–2 Man United. بيتكلم عنها: Tactic Lab)', self.line.sent[-1][0])
+            self.assertIn('1. ⚽️ فكرة aa\n(Arsenal 3–2 Man United. من: Tactic Lab)\n\n2. 🧠 فكرة bb\n(من: Tactic Lab)\n\n3. 👤 فكرة cc', self.line.sent[-1][0])
             self.ev('text', text='فكرة ٢')
-            self.assertEqual(made[-1], ('idea', 'cc'))
+            self.assertEqual(made[-1], ('idea', 'bb'))
+            self.ev('text', text='طويل ٣')           # the same topic as the long video
+            self.assertEqual((made[-1], self.f.s['week_which']), (('week', 'cc'), 'cc'))
+            self.ev('text', text='طويل إزاي نابولي بيضغطوا')
+            self.assertEqual(made[-1], ('week', 'إزاي نابولي بيضغطوا'))
+            self.ev('text', text='https://youtu.be/abc')                                                  # he saw something and sends only the link
+            self.assertEqual(made[-1], ('topic', 'https://youtu.be/abc'))
+            self.ev('text', text='موضوع إزاي ليفربول بيضغطوا https://x.com/a/status/7')
+            self.assertEqual(made[-1], ('topic', 'إزاي ليفربول بيضغطوا https://x.com/a/status/7'))
+            save(os.path.join(worker.MADE, 'last.json'), dict(error='stop', why='مقدرتش أقرا اللينك ده.'))
+            self.f.asked = True
+            self.f.made()
+            self.assertEqual(self.line.sent[-1][0], '⚠️ مقدرتش أقرا اللينك ده.')
             self.ev('text', text='فكرة 5')
             self.assertIn('اختار رقم', self.line.sent[-1][0])
             self.ev('text', text='مصادر')

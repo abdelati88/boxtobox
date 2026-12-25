@@ -7,6 +7,7 @@ import contextlib
 import datetime
 import glob
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -16,6 +17,7 @@ import bot
 import voice
 from common import ROOT, load, save
 
+DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
 TRIES = 4                                            # how often the Mac tries to write the video of one week
 WAITING = ('sent', 'review')                         # he may still record parts
 
@@ -51,7 +53,11 @@ class Weekly:
         """Once a week, from Monday morning on. A limit of the AI tool only delays it. At the weekend only a video that was begun goes on."""
         now = now or datetime.datetime.now(bot.CAIRO)
         i = self.week_id(now.date())
-        return (now.weekday() <= 4 or os.path.isdir(os.path.join(self.made_here('week-notes'), i))) and now.hour >= 6 and i not in self.packs and i not in self.s['jobs'] and self.s.get('week_tries', {}).get(i, 0) < TRIES
+        return (now.weekday() <= 4 or self.written_partly(i)) and now.hour >= 6 and i not in self.packs and i not in self.s['jobs'] and self.s.get('week_tries', {}).get(i, 0) < TRIES
+
+    def written_partly(self, i):
+        """Are there notes for this week, for a topic or for five goals?"""
+        return bool(glob.glob(os.path.join(self.made_here('week-notes'), i + '*')))
 
     @staticmethod
     def week_id(day):
@@ -77,7 +83,7 @@ class Weekly:
             return
         i = self.week_id(datetime.datetime.now(bot.CAIRO).date())
         self.s['version'] = version
-        if os.path.isdir(os.path.join(self.made_here('week-notes'), i)) and i not in self.packs and i not in self.s['jobs']:
+        if self.written_partly(i) and i not in self.packs and i not in self.s['jobs']:
             self.s.setdefault('week_tries', {}).pop(i, None)
             self.s['week_wanted'], self.s['week_at'] = i, 0
         self.keep()
@@ -108,29 +114,55 @@ class Weekly:
             if j:
                 self.line.say(bot.week_card(self.packs[j['id']], self.parts(j)))
             elif not self.offer_new_week(asked=True):
-                if self.make('week', asked=True):
-                    self.s['week_at'] = time.time()
-                    self.line.say('🎬 بكتب الفيديو الطويل: 5 أجوال من الأسبوع ده وفكرة واحدة بتربطهم. بياخد حوالي ساعة، وهبعتهولك أول ما يخلص.')
-                else:
-                    self.line.say('بكتب حاجة دلوقتي. أول ما تخلص ابعت "طويل" تاني.')
+                self.write_week()
+        elif re.match(r'(الفيديو |فيديو )?(ال)?طويل\s+\S', t):
+            self.want_long(re.sub(r'^(الفيديو |فيديو )?(ال)?طويل\s+', '', t))
         else:
             return False
         return True
+
+    def write_week(self, which=None):
+        """`which` is a topic that he chose: its number in the list, or his own words."""
+        if which:
+            self.s['week_which'] = which
+        if self.make('week', *([which] if which else []), asked=True):
+            self.s['week_at'] = time.time()
+            self.line.say('🎬 بكتب الفيديو الطويل: ' + ('الموضوع اللي اخترته' if which else 'موضوع واحد من اللي الصفحات بتتكلم عنه الأسبوع ده') + '، بالتفصيل على 5 أجزاء. بياخد حوالي ساعة، وهبعتهولك أول ما يخلص.')
+        else:
+            self.line.say('بكتب حاجة دلوقتي. أول ما تخلص ابعتها تاني.')
+
+    def want_long(self, text):
+        """"طويل 2": number two of the last list of topics. "طويل" and a few words or a link: his own topic."""
+        n, known = text.translate(DIGITS), self.s.get('ideas', [])
+        if n.isdigit() and not 1 <= int(n) <= len(known):
+            return self.line.say('اكتب "أفكار" الأول، واختار رقم من القايمة.')
+        j = self.week()
+        if j and self.begun(j):
+            return self.line.say('فيه فيديو طويل بدأت تسجّله. خلّصه الأول، أو اكتب "الغي الطويل" وابعتها تاني.')
+        self.write_week(known[int(n) - 1] if n.isdigit() else text[:600])
 
     def week_written(self, r, asked):
         """The writer came back."""
         i = self.week_id(datetime.datetime.now(bot.CAIRO).date())
         if r.get('id'):
+            self.s.pop('week_which', None)
             self.offer_new_week(asked=asked)
+        elif r.get('error') == 'stop':               # nobody can read the link that he sent
+            self.s.pop('week_which', None)
+            self.s.pop('week_wanted', None)
+            self.keep()
+            self.line.say('⚠️ ' + r['why'])
         elif r.get('error') in ('bad', 'crash', 'nothing'):
             n = self.s.setdefault('week_tries', {})
             n[i] = n.get(i, 0) + 1
-            if n[i] >= TRIES:
+            if n[i] >= TRIES or self.s.get('week_which'):
                 self.s.pop('week_wanted', None)
+            mine = self.s.pop('week_which', None)    # his own topic is tried once; then he hears why it did not work
             self.keep()
             if asked or n[i] == TRIES:
-                why = 'حصلت مشكلة وأنا بكتبه.' if r['error'] == 'crash' else 'مفيش 5 أجوال عليهم تقارير كفاية الأسبوع ده.' if r['error'] == 'nothing' or 'good reports' in r.get('why', '') else 'فيه جزء منه معداش الفحص.'
-                self.line.say(f'⚠️ معرفتش أكمل الفيديو الطويل: {why}' + (' اللي اتكتب محفوظ، وهحاول تاني لوحدي.' if n[i] < TRIES else ' الأسبوع الجاي هيبقى فيه واحد.'))
+                thin = any(x in r.get('why', '') for x in ('good reports', 'enough facts', 'readable pages')) or r['error'] == 'nothing'
+                why = 'حصلت مشكلة وأنا بكتبه.' if r['error'] == 'crash' else 'ملقيتش مقالات كفاية أتأكد منها عن الموضوع.' if thin else 'فيه جزء منه معداش الفحص.'
+                self.line.say(f'⚠️ معرفتش أكمل الفيديو الطويل: {why}' + (' جرّب موضوع تاني، أو ابعته تاني كمان شوية.' if mine else ' اللي اتكتب محفوظ، وهحاول تاني لوحدي.' if n[i] < TRIES else ' الأسبوع الجاي هيبقى فيه واحد.'))
         elif asked:
             self.line.say('⏸ أداة الذكاء الاصطناعي على الماك وصلت حدها دلوقتي، أو النت فصل. اللي اتكتب محفوظ، وهكمّل لوحدي بعد ساعتين.')
             self.s['week_wanted'] = i

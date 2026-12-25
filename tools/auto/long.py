@@ -198,17 +198,17 @@ NOT KNOWN, so do not say it: {'; '.join(g.d['unsure']) or 'nothing listed'}
 First decide what people did not see when they watched this goal. Then place the move, then write the chapter."""
 
 
-def check_chapter(k):
+def check_chapter(k, numbered=True):
     def shape(q):
         out, lines, n = [], q['lines'], words(q['lines'])
         if not 135 <= n <= 192:
             out.append(f'all lines together have {n} words; they should have 145 to 180')
         if not lines[-1]['text'].lower().startswith('so'):
             out.append('the last line should start with "So"')
-        if f'number {NUMBER[k]}' not in lines[0]['text'].lower():
+        if numbered and f'number {NUMBER[k]}' not in lines[0]['text'].lower():
             out.append(f'line 1 should start with "Number {NUMBER[k]}."')
         if not 0 < q['goal_after'] < len(lines) or len(lines[q['goal_after']]['text'].split()) > 7:
-            out.append('the first line after the goal should have at most 5 words, and goal_after must count the lines before it')
+            out.append('the line at the goal (or key moment) should have at most 5 words, and goal_after must count the lines before it')
         if len(q['note']) > 26:
             out.append('"note" is longer than 24 letters')
         out += [f'line {i}: the text "{m["text"]}" on the board is too long (at most 12 letters)' for i, x in enumerate(lines, 1) for m in x.get('marks', []) if len(m.get('text') or '') > 16]
@@ -229,16 +229,20 @@ def write_chapter(k, g, plan, before, week):
 
 
 # ---- 4. the opening and the end
-def frame_prompt(goals, plan, chapters):
-    rows = []
+GOAL_WORDS = dict(one='goal', all='goals', next='that the next goal comes tomorrow', theme='THE IDEA')
+PART_WORDS = dict(one='part', all='parts', next='that the next idea comes tomorrow', theme='THE TOPIC')
+
+
+def frame_prompt(goals, plan, chapters, w=GOAL_WORDS):
+    rows, one, all_ = [], w['one'], w['all']
     for k, (g, c) in enumerate(zip(goals, chapters)):
         move, a = c['pack']['sets'][0], c['story']
-        rows.append(f"""GOAL {k} (chapter {k + 1}): {g.goal['full']}, {g.score['after']}, {g.score['minute']}. Lesson: "{a['note']}"
+        rows.append(f"""{one.upper()} {k} (chapter {k + 1}): {', '.join(filter(None, (g.goal['full'], g.score['after'], g.score['minute'])))}. Lesson: "{a['note']}"
   moments in seconds: {', '.join(f'{n}={t:.1f}' for n, t in move['moments'].items())}
   players: {', '.join(f'{p["id"]} = {p["name"]}' for p in a['people'])}; the others are d_lcb, a_lw and so on
   what he says about it: {' '.join(x['text'] for x in a['lines'])}""")
     return f"""You write the OPENING and the END of the weekly long video of a football channel. A football fan from Egypt reads your lines aloud, in simple English. The five chapters in the middle are finished.
-THE IDEA: {plan['theme']}
+{w['theme']}: {plan['theme']}
 TITLE: {plan['title']}
 
 {chr(10).join(rows)}
@@ -246,13 +250,13 @@ TITLE: {plan['title']}
 {writer.TRUTH}
 
 THE OPENING: 5 to 7 lines, 45 to 65 words, 3 to 14 words each.
-- Line 1 makes people stay: the idea as a surprise or a question. No greeting, no channel name. Then two or three of the goals, one line each: show the strangest moment, and do not tell how it ends. The last line promises what they will see at the end of the video or be able to do.
+- Line 1 makes people stay: the idea as a surprise or a question. No greeting, no channel name. Then two or three of the {all_}, one line each: show the strangest moment, and do not tell how it ends. The last line promises what they will see at the end of the video or be able to do.
 THE END: 8 to 11 lines, 60 to 95 words.
-- First one line that turns to the lessons. Then the five goals in order, exactly one line for each: `goal` set, the lesson in a new sentence that starts with its number ("One. ...", "Two. ..."), and the moment that shows it. The sign with the lesson appears by itself. Then one or two lines that bring the idea together. Last: one honest question that people can answer in the comments, and that the next goal comes tomorrow.
+- First one line that turns to the lessons. Then the five {all_} in order, exactly one line for each: `goal` set, the lesson in a new sentence that starts with its number ("One. ...", "Two. ..."), and the moment that shows it. The sign with the lesson appears by itself. Then one or two lines that bring the idea together. Last: one honest question that people can answer in the comments, and {w['next']}.
 {STYLE}
 
 THE PICTURE
-- A line either shows a goal: `goal` = its number, `from` and `to` = moments of THAT goal, 0 to 3 seconds apart, `poster` null. Or his face is big and words stand next to it: `poster` = 1 to 3 rows with "|" between them, at most 17 letters each ("Nobody looks|behind him"), and goal, from and to are null. Line 1 of the opening has a poster. In the end only the five goal lines show a goal; all its other lines have a poster.
+- A line either shows a {one}: `goal` = its number, `from` and `to` = moments of THAT {one}, 0 to 3 seconds apart, `poster` null. Or his face is big and words stand next to it: `poster` = 1 to 3 rows with "|" between them, at most 17 letters each ("Nobody looks|behind him"), and goal, from and to are null. Line 1 of the opening has a poster. In the end only the five numbered lines show a {one}; all its other lines have a poster.
 - `view`: "tv", "top" from high above, "left" or "right" from that touchline.
 {MARKS}"""
 
@@ -262,9 +266,9 @@ def fill(lines):
     return [dict(x, goal=x.get('goal') or 0, **{'from': x.get('from') or 'start', 'to': x.get('to') or x.get('from') or 'start'}) if x.get('poster') else x for x in lines]
 
 
-def write_frame(goals, plan, chapters, week):
+def write_frame(goals, plan, chapters, week, w=GOAL_WORDS, facts=None, credit=match.CREDIT):
     moves = [c['pack']['sets'][0] for c in chapters]
-    facts = '\n'.join(f'GOAL {k + 1}: {g.goal["full"]}, {g.score["after"]}\n{g.text}' for k, g in enumerate(goals))
+    facts = facts or '\n'.join(f'GOAL {k + 1}: {g.goal["full"]}, {g.score["after"]}\n{g.text}' for k, g in enumerate(goals))
     allowed = set().union(*(g.allowed for g in goals)) | set(range(6))
     sounds = {n: s for c in chapters for n, s in c['pack'].get('sounds', {}).items()}
     out = {}
@@ -284,9 +288,9 @@ def write_frame(goals, plan, chapters, week):
                 if len(rows) > 3 or any(len(r) > 19 for r in rows):
                     bad.append(where + f'line {i}: a poster has at most 3 rows of 17 letters')
                 if not x.get('poster') and not (x.get('goal') is not None and 0 <= x['goal'] < GOALS and x.get('from') and x.get('to')):
-                    bad.append(where + f'line {i} needs a poster, or goal, from and to')
+                    bad.append(where + f'line {i} needs a poster, or a number in `goal`, from and to')
             if name == 'end' and [x['goal'] for x in lines if not x.get('poster')] != list(range(GOALS)):
-                bad.append(where + 'the five goals come in order (0, 1, 2, 3, 4), exactly one line for each, and all other lines need a poster')
+                bad.append(where + f'the five {w["all"]} come in order (0, 1, 2, 3, 4), exactly one line for each, and all other lines need a poster')
         if bad:
             return bad
         for name, n in (('opening', 1), ('end', GOALS + 2)):
@@ -296,13 +300,13 @@ def write_frame(goals, plan, chapters, week):
                 own = [i for i, x in enumerate(lines, 1) if not x.get('poster')]
                 story.update(list=[dict(text=chapters[k]['story']['note'], line=i) for k, i in enumerate(own)], list_to=f'{own[-1] + 1}:start-0.1')
             try:
-                out[name] = wide.make(name, story, moves, dict(id=f'{week}-{n}', kind='part', week=week, title=plan['title'], why='', credit=match.CREDIT, sounds=sounds), least=LEAST[name])
+                out[name] = wide.make(name, story, moves, dict(id=f'{week}-{n}', kind='part', week=week, title=plan['title'], why='', credit=credit, sounds=sounds), least=LEAST[name])
             except Bad as e:
                 bad.append(f'{name}: {e}')
         if not bad:
             bad = [f'{name}, {b}' for name in ('opening', 'end') for b in writer.fact_check(name, q[name], facts, OK)]
         return bad
-    loop('opening and end', frame_prompt(goals, plan, chapters), FRAME, check, 5)
+    loop('opening and end', frame_prompt(goals, plan, chapters, w), FRAME, check, 6)
     return out
 
 

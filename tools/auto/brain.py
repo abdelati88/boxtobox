@@ -52,6 +52,9 @@ def where(tool):
     return shutil.which(tool, path=env(tool)['PATH'])
 
 
+REAL = where
+
+
 def installed():
     return [t for t in ('codex', 'claude', 'agy') if where(t)]
 
@@ -138,6 +141,8 @@ def stop(p):
 
 def once(tool, model, prompt, schema, web):
     """(answer, None) or (None, why not)"""
+    if os.environ.get('B2B_CHECK') and where is REAL:                             # the checks also run on his Mac, and there the real tools would answer
+        raise AssertionError(f'a check asked the real AI: {prompt[:80]}')
     with tempfile.TemporaryDirectory(prefix='b2b-ai-') as folder:                 # an empty folder: the tool finds nothing of ours there
         with open(os.path.join(folder, 'schema.json'), 'w', encoding='utf-8') as f:
             json.dump(schema, f)

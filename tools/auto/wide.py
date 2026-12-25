@@ -65,7 +65,7 @@ class Part(stage.Stage):
     def check(self):
         g, n = self.g, self.n
         if g is not None and not (6 <= g <= 13 and 4 <= n - 1 - g <= 11):
-            raise Bad('a chapter has 7 to 12 lines before the goal, one short line at the goal, and 5 to 10 lines that look at it again')
+            raise Bad(f'a chapter has 7 to 12 lines before the {self.called}, one short line at it, and 5 to 10 lines that look at it again')
         for k, x in enumerate(self.lines):
             self.use(k)
             say, where = (x.get('say') or x['text']).split(), f'line {k + 1}'
@@ -93,10 +93,10 @@ class Part(stage.Stage):
         for k, x in enumerate(self.lines):
             self.use(k)
             if k == self.g:
-                shot, goal = self.at('shot'), self.at('goal')
+                shot, goal = self.at(self.touch), self.at(self.peak)
                 keys, flight = self.shots[-1]['play'], min(max(goal - shot, .25), .8)
                 if keys[-1][1] > shot + 1e-6:
-                    raise Bad(f'line {k} must end before the shot (moment "shot")')
+                    raise Bad(f'line {k} must end before the last touch (moment "{self.touch}")')
                 keys += [[f'drop-{flight:.2f}', shot], ['drop', goal], [f'{k + 2}:start-0.17', min(self.last, goal + 1.25)]]
                 self.shots[-1]['lines'].append(k)
                 continue
@@ -162,12 +162,8 @@ class Part(stage.Stage):
             keys[0] = dict(keys[0], at=shot['from'])
             if self.g in shot['lines']:              # from the last touch on: the goal
                 self.use(self.g)
-                s = direct.at(self.scene['ball'], self.scene, self.at('shot'))[:2]
-                x = direct.at(self.scene['ball'], self.scene, self.at('goal'))[0]
-                who = next((a['who'] for a in reversed(self.acts) if a['m'] <= self.at('shot') + .1), None)
-                pts = np.array([s, (x, 0), (x + 3, 0), (x - 3, 0), direct.at(self.by[who]['p'], self.scene, self.at('goal'))[:2] if who else s])
-                side = float(np.clip(s[0] * .4, -8, 8))
-                look, D, el = self.frame(pts, least=36, most=90, side=side, flat=31 if s[1] < 20 else None)
+                pts, side, near = self.finale()
+                look, D, el = self.frame(pts, least=36 if near is not None else 42, most=90 if near is not None else 110, side=side, flat=31 if near else None)
                 keys += [['drop-0.45', *np.round(look, 2).tolist(), round(D, 1), round(el, 1), round(side, 1)], [f'{self.g + 2}:start-0.17', *np.round(look, 2).tolist(), round(D * 1.04, 1), round(el, 1), round(side, 1)]]
             shot['cam'] = keys
 
@@ -197,7 +193,7 @@ class Part(stage.Stage):
             items = [dict(text=x['text'], at=f'{x["line"]}:start') for x in self.st['list']]
             extra.append(dict(k='list', items=items, **{'from': items[0]['at'] + '-0.1', 'to': self.st.get('list_to', 'end+1')}))
         out = dict(head, wide=True, lines=[{k: x[k] for k in ('text', 'say') if x.get(k)} for x in self.lines], moments={}, tag=tag, pace=dict(lead=CARD - .7 if card else .35, gap=.34, least=least), sets=self.moves,
-                   drop=dict(before=self.g, m=self.at('goal'), after=.45, hold=self.hold(), goal=True) if self.g is not None and self.use(self.g) is None else None)
+                   drop=dict(before=self.g, m=self.at(self.peak), after=.45, hold=self.hold(), goal=self.peak == 'goal') if self.g is not None and self.use(self.g) is None else None)
         tl = speak.pretend(out)
         self.film(tl)
         clean = lambda rows, drop: [{k: v for k, v in r.items() if k not in drop} for r in rows]

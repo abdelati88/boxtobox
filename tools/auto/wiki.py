@@ -14,7 +14,10 @@ CLUBS = {
     'Liverpool F.C.': (9, 'liverpool ليفربول'), 'Manchester United F.C.': (9, 'united اليونايتد يونايتد'), 'Chelsea F.C.': (8, 'chelsea تشيلسي'), 'FC Bayern Munich': (8, 'bayern بايرن البايرن'),
     'Paris Saint-Germain FC': (8, 'psg باريس'), 'Tottenham Hotspur F.C.': (7, 'tottenham spurs توتنهام'), 'Atlético Madrid': (6, 'atletico اتلتيكو اتليتكو'), 'Inter Milan': (6, 'inter انتر الانتر'),
     'AC Milan': (6, 'milan ميلان'), 'Juventus FC': (6, 'juventus juve يوفي يوفنتوس'), 'Borussia Dortmund': (6, 'dortmund دورتموند'), 'Newcastle United F.C.': (5, 'newcastle نيوكاسل'),
-    'Aston Villa F.C.': (5, 'villa فيلا'), 'SSC Napoli': (5, 'napoli نابولي')}
+    'Aston Villa F.C.': (5, 'villa فيلا'), 'SSC Napoli': (5, 'napoli نابولي'),
+    'Bayer 04 Leverkusen': (6, 'leverkusen ليفركوزن'), 'RB Leipzig': (5, 'leipzig لايبزيج لايبزيغ'), 'VfB Stuttgart': (4, 'stuttgart شتوتجارت'), 'Eintracht Frankfurt': (4, 'frankfurt فرانكفورت'),
+    'AS Roma': (5, 'roma روما'), 'Atalanta BC': (5, 'atalanta اتالانتا'), 'SS Lazio': (4, 'lazio لاتسيو'), 'Como 1907': (4, 'como كومو'),
+    'Athletic Bilbao': (5, 'bilbao بيلباو بلباو'), 'Villarreal CF': (4, 'villarreal فياريال'), 'Real Betis': (4, 'betis بيتيس'), 'Sevilla FC': (4, 'sevilla اشبيليه اشبيلية'), 'Real Sociedad': (4, 'sociedad سوسيداد')}
 MONTHS = {m: i for i, m in enumerate('January February March April May June July August September October November December'.split(), 1)}
 
 
