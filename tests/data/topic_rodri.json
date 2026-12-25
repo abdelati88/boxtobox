@@ -1,0 +1,323 @@
+{
+ "phase": "settled",
+ "about": "att",
+ "block": "mid",
+ "back_line_att": 4,
+ "back_line_def": 4,
+ "men_att": 10,
+ "people": [
+  {
+   "id": "rodri",
+   "name": "Rodri",
+   "team": "att",
+   "pos": "DM"
+  },
+  {
+   "id": "cubarsi",
+   "name": "Cubarsí",
+   "team": "att",
+   "pos": "RCB",
+   "stands": [
+    9,
+    89
+   ]
+  },
+  {
+   "id": "garcia",
+   "name": "García",
+   "team": "att",
+   "pos": "LCB",
+   "stands": [
+    -9,
+    89
+   ]
+  },
+  {
+   "id": "kounde",
+   "name": "Koundé",
+   "team": "att",
+   "pos": "RB",
+   "stands": [
+    21,
+    85
+   ]
+  },
+  {
+   "id": "cancelo",
+   "name": "Cancelo",
+   "team": "att",
+   "pos": "LB"
+  },
+  {
+   "id": "pedri",
+   "name": "Pedri",
+   "team": "att",
+   "pos": "CM"
+  },
+  {
+   "id": "raphinha",
+   "name": "Raphinha",
+   "team": "att",
+   "pos": "LW"
+  }
+ ],
+ "steps": [
+  {
+   "who": "garcia",
+   "do": "pass",
+   "at": [
+    -9,
+    89
+   ],
+   "first_time": false,
+   "wait": 2.6
+  },
+  {
+   "who": "rodri",
+   "do": "pass",
+   "at": [
+    0,
+    90
+   ],
+   "first_time": false,
+   "wait": 1.0
+  },
+  {
+   "who": "pedri",
+   "do": "pass",
+   "at": [
+    -8,
+    66
+   ],
+   "first_time": false,
+   "wait": 0.3
+  },
+  {
+   "who": "raphinha",
+   "do": "pass",
+   "at": [
+    -11,
+    42
+   ],
+   "first_time": false,
+   "wait": 0.6
+  },
+  {
+   "who": "cancelo",
+   "do": "receive",
+   "at": [
+    -23,
+    25
+   ],
+   "first_time": false,
+   "wait": 0
+  }
+ ],
+ "runs": [
+  {
+   "who": "rodri",
+   "from": [
+    3,
+    74
+   ],
+   "to": [
+    0,
+    90
+   ],
+   "start": "start",
+   "end": "e1-0.8"
+  },
+  {
+   "who": "cancelo",
+   "from": [
+    -21,
+    85
+   ],
+   "to": [
+    -23,
+    25
+   ],
+   "start": "e1-0.6",
+   "end": "key"
+  },
+  {
+   "who": "rodri",
+   "from": [
+    0,
+    90
+   ],
+   "to": [
+    -1,
+    83
+   ],
+   "start": "e2",
+   "end": "key"
+  }
+ ],
+ "guards": [],
+ "free": [
+  {
+   "who": "cancelo",
+   "at": "key",
+   "gap": 7
+  }
+ ],
+ "slug": "rodri-fills-the-hole",
+ "title": "Why Rodri plays in the back line",
+ "why": "رودري بينزل بين المدافعين، فالظهير يقدر يهاجم وضهره متغطي.",
+ "lesson": "When a teammate runs forward, fill the place that he leaves.",
+ "hashtags": [
+  "#rodri",
+  "#barcelona"
+ ],
+ "goal_after": 6,
+ "lines": [
+  {
+   "text": "This midfielder walks away from the midfield. Watch where he goes.",
+   "from": "start",
+   "to": "s1+0.6",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "run",
+     "who": "rodri",
+     "from": "start",
+     "to": "e1-0.8"
+    }
+   ]
+  },
+  {
+   "text": "It is Rodri. Barcelona have ten men, after a red card.",
+   "from": "s1+0.6",
+   "to": "s1+1.4",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    }
+   ]
+  },
+  {
+   "text": "So he stands between the centre backs. Now there are five.",
+   "from": "s1+1.4",
+   "to": "e1",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri"
+    },
+    {
+     "do": "star",
+     "who": "kounde cubarsi garcia cancelo"
+    }
+   ]
+  },
+  {
+   "text": "Why? Look at the left back, João Cancelo. Now he can run.",
+   "from": "e1",
+   "to": "e2",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    },
+    {
+     "do": "run",
+     "who": "cancelo",
+     "from": "e1-0.6",
+     "to": "key"
+    }
+   ]
+  },
+  {
+   "text": "Nobody has to wait for him. Four men still cover the back.",
+   "from": "e2",
+   "to": "s4",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "rodri garcia cubarsi kounde"
+    }
+   ]
+  },
+  {
+   "text": "Raphinha has the ball, and Cancelo runs outside him.",
+   "from": "s4",
+   "to": "last",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    },
+    {
+     "do": "run",
+     "who": "cancelo",
+     "from": "e2",
+     "to": "key"
+    }
+   ]
+  },
+  {
+   "text": "Cancelo is free.",
+   "from": "key",
+   "to": "key",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    }
+   ]
+  },
+  {
+   "text": "With a man less, Barcelona still attack with a defender.",
+   "from": "key",
+   "to": "key+0.8",
+   "sync": [],
+   "marks": [
+    {
+     "do": "star",
+     "who": "cancelo"
+    },
+    {
+     "do": "space",
+     "who": "cancelo",
+     "at": "key"
+    }
+   ]
+  },
+  {
+   "text": "So when a teammate runs forward, fill the place he leaves.",
+   "from": "start",
+   "to": "key",
+   "sync": [],
+   "marks": [
+    {
+     "do": "arrow",
+     "who": "rodri",
+     "from": "start",
+     "to": "e1-0.8",
+     "word": "fill",
+     "text": "1 cover"
+    },
+    {
+     "do": "arrow",
+     "who": "cancelo",
+     "from": "e1-0.6",
+     "to": "key",
+     "word": "forward",
+     "text": "2 run"
+    }
+   ]
+  }
+ ]
+}
