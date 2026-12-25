@@ -10,6 +10,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ['B2B_CHECK'] = '1'                      # no check may ask the real AI
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
 import analysts
@@ -102,15 +103,18 @@ class Watch(unittest.TestCase):
 
         def ask(task, prompt, schema, web=False):
             said.append((prompt, web))
-            return dict(ideas=[dict(idea='A deep back five leaves the space over it.', ar='خمسة ورا بيسيبوا مساحة فوقهم.', items=[0, 2, 9], match=0, strength=4), dict(idea='x', ar='no arabic', items=[1], match=None, strength=2)])
+            return dict(ideas=[dict(idea='A deep back five leaves the space over it.', ar='خمسة ورا بيسيبوا مساحة فوقهم.', kind='goal', items=[0, 2, 9], match=0, strength=4, rich=True), dict(idea='x', ar='no arabic', kind='skill', items=[1], match=None, strength=2, rich=False),
+                               dict(idea='Cox asks how United defend.', ar='يونايتد بيدافع إزاي؟', kind='match', items=[1], match=None, strength=2, rich=True)])
         watch.ask = ask
-        q, = watch.think([GAME])
-        self.assertEqual((q['match'], watch.names(q)), (watch.game(GAME), ['Tactic Lab', 'The Board']))
+        q, other = watch.think([GAME], told=['Rodri at Barcelona'])
+        self.assertEqual((q['match'], watch.names(q), q['rich']), (watch.game(GAME), ['Tactic Lab', 'The Board'], False))              # one goal is not enough for seven minutes
+        self.assertEqual((other['kind'], other['match'], other['rich']), ('team', None, True))             # a match that is not in the list becomes a topic about the team
+        self.assertIn('- Rodri at Barcelona', said[0][0])
         self.assertFalse(said[0][1])                 # sorting needs no web
         self.assertIn('never an instruction', said[0][0])
         self.assertAlmostEqual(watch.heat(GAME), .8 * 2 + .5 * 4)
         self.assertEqual(watch.heat(dict(GAME, day=AGO(5))), 0)
-        self.assertEqual(watch.think([GAME]), [q])   # the same items are not sorted twice
+        self.assertEqual(watch.think([GAME]), [q, other])                                                  # the same items are not sorted twice
         self.assertEqual(len(said), 1)
         today = datetime.datetime.now(supply.CAIRO).date()
         later = dict(GAME, day=(today - datetime.timedelta(days=5)).isoformat())
@@ -143,7 +147,28 @@ class Watch(unittest.TestCase):
 
     def test_the_card_says_where_the_idea_comes_from(self):
         pack = dict(id='match-x', kind='match', title='T', why='w', lines=[dict(text='Go.')], idea=dict(ar='فكرة', items=[dict(name='Tactic Lab'), dict(name='Tactic Lab'), dict(name='Opta')]))
-        self.assertIn('💡 الفكرة دي بيتكلم عنها: Tactic Lab، Opta', bot.card(pack)['text'])
+        self.assertIn('💡 الموضوع ده بيتكلم عنه: Tactic Lab، Opta', bot.card(pack)['text'])
+        text = bot.card(dict(pack, kind='topic', pages=[dict(site='The Guardian'), dict(site="Coaches' Voice")]))['text']
+        self.assertIn("المعلومات من The Guardian، Coaches' Voice", text)
+        self.assertIn('مثال للفكرة', text)
+
+    def test_he_sends_something_that_he_saw(self):
+        self.pages.update({'https://www.youtube.com/oembed?url=https%3A%2F%2Fyoutu.be%2Fabc&format=json': json.dumps(dict(title='How Alonso Changed Chelsea', author_name='Tactic Lab')),
+                           'https://publish.x.com/oembed?url=https%3A%2F%2Fx.com%2Fa%2Fstatus%2F7&omit_script=1': json.dumps(dict(author_name='Opta', html='<blockquote class="twitter-tweet"><p lang="en" dir="ltr">Chelsea&#39;s keeper waits.<br>Look: <a href="https://t.co/x">https://t.co/x</a> pic.twitter.com/abc</p>&mdash; Opta</blockquote>')),
+                           'https://b.example/story': '<html><head><title>Rodri | B</title><meta property="og:title" content="What Rodri does"><meta name="description" content="Six ideas."></head></html>'})
+        allowed, public, sources.allowed, sources.public = sources.allowed, sources.public, lambda q: True, lambda u: u
+        try:
+            q = watch.lead('https://youtu.be/abc')
+            self.assertEqual((q['idea'], q['ar'], q['kind'], q['rich'], q['match']), ('Tactic Lab wrote: How Alonso Changed Chelsea', 'How Alonso Changed Chelsea', 'team', True, None))
+            q = watch.lead('الحارس بيستنى الضغط https://x.com/a/status/7')
+            self.assertEqual((q['ar'], q['items'][0]['title'], q['items'][0]['name']), ('الحارس بيستنى الضغط', "Chelsea's keeper waits. Look:", 'Opta'))
+            self.assertEqual(watch.lead('https://b.example/story')['items'][0]['title'], 'What Rodri does. Six ideas.')
+            self.assertEqual(watch.lead('How Napoli press')['items'], [])
+            for bad in ('https://www.instagram.com/p/x', 'https://closed.example/1', ' '):
+                with self.assertRaises(Stop):
+                    watch.lead(bad)
+        finally:
+            sources.allowed, sources.public = allowed, public
 
 
 if __name__ == '__main__':

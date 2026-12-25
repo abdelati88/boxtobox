@@ -12,8 +12,10 @@ import sys
 import tempfile
 import unittest
 
+os.environ['B2B_CHECK'] = '1'                      # no check may ask the real AI
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays'), os.path.join(ROOT, 'tests')]
+import bot
 import brain
 import direct
 import long
@@ -21,6 +23,7 @@ import match
 import sources
 import speak
 import stage
+import topic
 import watch
 import wiki
 import writer
@@ -45,6 +48,18 @@ END = [talk('So, what did we learn this week?', poster='What did|we learn?'),
            [('One', 'When they sit deep, go over them.'), ('Two', 'Run before the pass, not after it.'), ('Three', 'Look at the man without the ball.'), ('Four', 'The last pass goes back across goal.'), ('Five', 'The goalkeeper follows the ball, so move it.')])),
        talk('It is always the same secret. The ball is fast, but a good idea is faster.', poster='The idea|is faster'),
        talk('Which goal was the best one for you? Tell me. The next goal comes tomorrow.', poster='Which one|was the best?')]
+
+
+OPENING_T = [talk('This goalkeeper has the ball, and he does nothing. Why?', poster='He waits.|Why?'),
+             talk('Here a striker runs at him, all alone.', 0, a='s1+1.2', b='e1', marks=[dict(do='rival', who='striker', name=True)]),
+             talk('Here nobody sees the midfielder behind that striker.', 1, a='e1', b='s4', view='top', marks=[dict(do='star', who='six')]),
+             talk('And here one touch beats the whole press.', 2, a='s4', b='key', view='right', marks=[{'do': 'ball', 'from': 'last', 'to': 'key'}]),
+             talk('Watch five steps, and you will never be afraid of a press again.', poster='Five steps|to beat|a press')]
+END_T = [talk('So, what can you copy from this team?', poster='What can|you copy?'),
+         *(talk(f'{n}. {t}', k, a='e2', b='s4', view='top' if k % 2 else 'tv', marks=[dict(do='star', who='six')]) for k, (n, t) in enumerate(
+             [('One', 'Wait until they run at you.'), ('Two', 'Stand wide, so one man cannot guard two.'), ('Three', 'Come short behind the presser.'), ('Four', 'Play forward with the first touch.'), ('Five', 'Drop into the space that he left.')])),
+         talk('The press is not your enemy. It opens the door for you.', poster='The press|opens the door'),
+         talk('Which team waits best right now? Tell me. The next idea comes tomorrow.', poster='Who waits|best?')]
 
 
 class Long(unittest.TestCase):
@@ -120,6 +135,65 @@ class Long(unittest.TestCase):
         _, *parts = self.write()
         self.assertEqual([p['lines'][0]['text'].split('.')[0] for p in parts[1:6]], ['Number one', 'Number two', 'Number three', 'Number four', 'Number five'])
         self.assertFalse(os.path.exists(writer.REFUSED))
+
+    def test_a_topic_in_five_parts(self):
+        """The long video about something that the pages talk about: a manager, a way of playing."""
+        part, text = example('example_part.json', '{"phase"')
+        facts = [x.strip() for x in text.split('ANSWER')[0].split('\n- ')[1:]]
+        names, asked = ['The bait', 'Two wide men', 'Behind his back', 'One touch', 'The free man'], []
+
+        def ask(task, prompt, schema, web=False):
+            asked.append((task, prompt, web))
+            if self.stop_at and self.stop_at in task:
+                raise brain.NoBrain(dict(claude='limit'))
+            if 'research' in task:
+                rich = 'seven minutes' in prompt
+                a = dict(subject='How Chelsea wait for the press', label='Chelsea: build-up', club='Chelsea F.C.', opponent=None, facts=[dict(text=x, sources=[0, 1, 2]) for x in (facts * 3)[:18 if rich and 'thin' not in prompt else 4]],
+                         sources=[dict(url=f'https://{x}.com/1', site=x, quote='x') for x in ('Guardian', 'Voice', 'Posts')], back_line=4, unsure=[], lesson='x')
+            elif 'plan' in task:
+                a = dict(theme='They wait until the press comes, and then they play behind it.', title='Why Chelsea wait with the ball', why='تشيلسي بيستنى الضغط بمزاجه.', thumb=['WHY THEY', 'WAIT'], hashtags=['#tactics'],
+                         parts=[dict(name=n, angle='x', note=f'Lesson {i}', facts=[0, i + 1]) for i, n in enumerate(names)])
+            elif 'check' in task:
+                a = dict(problems=[])
+            elif 'chapter' in task:
+                a = nulls(part, schema)
+            else:
+                a = dict(opening=copy.deepcopy(OPENING_T), end=copy.deepcopy(END_T))
+                for x in a['opening'] + a['end']:
+                    x['marks'] = [nulls(m, writer.MARK) for m in x['marks']]
+            brain.fits(a, schema)
+            return a
+        old, topic.ask = topic.ask, ask
+        writer.ask = long.ask = ask
+        lead = lambda i, idea: dict(id=i, idea=idea, ar='فكرة', kind='team', rich=True, strength=4, match=None, row=None, items=[dict(name='Tactic Lab', kind='youtube', title='Why Chelsea wait', url='https://y.com/1', day='2026-12-25')])
+        try:
+            self.stop_at = 'chapter 3'
+            with self.assertRaises(brain.NoBrain):
+                topic.long_video('week-1221', DAY, [lead('a', 'a thin topic'), lead('b', 'how Chelsea wait')], self.dir)
+            self.assertEqual(sum('research' in t for t, _, _ in asked), 4)                                # three times for the thin one, then the next topic
+            self.stop_at, asked[:] = None, []
+            video, *parts = topic.long_video('week-1221', DAY, [], self.dir)                             # it knows its topic, also when the pages talk about something else by now
+            self.assertEqual([t for t, _, _ in asked if 'research' in t or 'plan' in t or 'chapter 1' in t], [])
+            with self.assertRaises(stage.Bad):
+                topic.long_video('week-1228', DAY, [lead('a', 'a thin topic')], self.dir)
+        finally:
+            topic.ask = old
+        self.assertEqual((video['id'], video['parts'], video['topic']), ('week-1221', [f'week-1221-{n}' for n in range(1, 8)], 'How Chelsea wait for the press'))
+        self.assertEqual((video['names'][1], video['chapters'][1], video['looks'], video['talk']), ('جزء 1: The bait', 'The bait', [], [dict(name='Tactic Lab', url='https://y.com/1')]))
+        self.assertIn('Why Chelsea wait with the ball', bot.week_card(video))
+        self.assertIn('👀 الصفحات اللي اتكلمت عن الموضوع:\nTactic Lab: https://y.com/1', bot.week_card(video))
+        self.assertNotIn('الأجوال', bot.week_card(video))
+        self.assertGreater(sum(speak.pretend(p, 1.15)['dur'] for p in parts), 368)
+        for p in parts:
+            tl = speak.pretend(p)
+            q, info = direct.props(p, tl)
+            self.assertEqual((q['wide'], q['goal'], len(q['cam']), info['out_of_picture']), (True, False, q['frames'], []), p['id'])
+            self.assertIn('example', p['credit'])
+        self.assertEqual([(s['a'], s['text'], s['sub']) for s in parts[3]['show'] if s['k'] == 'card'], [('3', 'Behind his back', 'Chelsea: build-up')])
+        self.assertEqual([x['text'] for x in next(s for s in parts[-1]['show'] if s['k'] == 'list')['items']], ['Wait for the press'] * 5)
+        first = next(p for t, p, _ in asked if 'opening' in t)
+        self.assertIn('PART 0 (chapter 1): The bait. Lesson: "Wait for the press"', first)
+        self.assertNotIn('GOAL 0', first)
 
     def test_a_pause_loses_nothing(self):
         self.stop_at = 'chapter 3'

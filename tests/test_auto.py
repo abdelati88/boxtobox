@@ -11,6 +11,7 @@ import sys
 import tempfile
 import unittest
 
+os.environ['B2B_CHECK'] = '1'                      # no check may ask the real AI
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
 import brain
@@ -20,6 +21,7 @@ import rebuild
 import sources
 import stage
 import supply
+import topic
 import watch
 import wiki
 import worker
@@ -43,9 +45,9 @@ def nulls(x, s):
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'), (writer, 'REFUSED'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'), (writer, 'REFUSED'), (topic, 'ask'))]
         writer.REFUSED = os.path.join(self.dir, 'refused.json')
-        watch.HOME, watch.calmly = os.path.join(self.dir, 'watch'), lambda games: watch.ideas()
+        watch.HOME, watch.calmly = os.path.join(self.dir, 'watch'), lambda games, told=(), strict=False: watch.ideas()
         supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
             self.games = wiki.matches(None, 'Arsenal F.C.', f.read())
@@ -79,7 +81,7 @@ class Auto(unittest.TestCase):
                 last.append(a)
             brain.fits(a, schema)
             return copy.deepcopy(a)
-        match.ask = writer.ask = ask
+        match.ask = writer.ask = topic.ask = ask
 
     # ---- facts
     def test_results_from_wikipedia(self):
@@ -241,7 +243,73 @@ class Auto(unittest.TestCase):
         for why in ('no moment "e7"', '"somebody"', 'no moment "later"'):
             self.assertIn(why, str(e.exception))
 
+    # ---- a topic of the pages
+    def topic(self):
+        a, text = example('example_topic.json', '{"phase"')
+        self.good = nulls(a, topic.SCHEMA)
+        self.found = dict(subject='How Chelsea wait for the press', label='Chelsea: build-up', club='Arsenal F.C.', opponent=None, facts=[dict(text=x.strip(), sources=[0, 1]) for x in text.split('ANSWER')[0].split('\n- ')[1:]],
+                          sources=[dict(url='https://a.com/1', site='The Guardian', quote='x'), dict(url='https://b.com/1', site='Spielverlagerung', quote='x')], back_line=4, unsure=['how often'], lesson='x')
+        return dict(id='abc', idea='Chelsea wait for the press.', ar='تشيلسي بيستنى الضغط.', kind='team', rich=True, strength=4, match=None, row=None, items=[dict(name='Tactic Lab', kind='youtube', title='Why Chelsea wait', url='https://y.com/1', day='2026-12-25')])
+
+    def test_a_topic_becomes_an_episode(self):
+        lead, stranger = self.topic(), copy.deepcopy(self.good)
+        stranger['people'][3]['name'] = 'Maguire'    # he plays for somebody else
+        stranger['people'][5]['name'] = 'Haaland'    # and nobody said who the opponents are
+        self.answers(stranger, self.good)
+        p = topic.episode(lead, datetime.date(2026, 12, 26), {'topic-wait-for-the-press'})
+        self.assertEqual((p['id'], p['kind'], p['tag'], p['day'], p['score']), ('topic-wait-for-the-pressb', 'topic', 'Chelsea: build-up', '2026-12-26', None))
+        self.assertEqual((p['drop']['goal'], p['cta']['text'], p['kits']['att']['shirt']), (False, 'Follow for the next idea', match.SHIRTS['Arsenal F.C.'][0]))
+        self.assertIn('Sources: The Guardian, Spielverlagerung. It is also talked about by: Tactic Lab.', p['description'])
+        worker.check_pack(p)
+        self.assertEqual(stage.audit(p, topic.SECONDS), [])
+        prompts = {t: q for t, q, _ in self.asked}
+        self.assertEqual([t for t, _, web in self.asked if web], ['research 1'])
+        self.assertIn('Tactic Lab: "Why Chelsea wait" https://y.com/1', prompts['research 1'])
+        self.assertIn('Maguire does not play for Arsenal F.C. now', prompts['topic script 2'])
+        self.assertIn('Haaland is in no fact', prompts['topic script 2'])
+        with_goal = copy.deepcopy(self.good)         # an idea about scoring ends with a real shot
+        q = dict(writer.story(with_goal, True), about='def')
+        self.assertEqual(topic.Topic(p['researched']).move(q)['kits']['def']['shirt'], match.SHIRTS['Arsenal F.C.'][0])                    # a topic about pressing: the club is the other colour
+
+    def test_numbers_of_a_topic(self):
+        self.topic()
+        t = topic.Topic(dict(facts=['He presses in 7 of 10 games'], pages=[], label='Press', club=None, opponent=None))
+        say = lambda text: writer.check_numbers([dict(text=text)], t.allowed) + t.check_people(dict(people=[], lines=[dict(text=text)]))
+        self.assertEqual([len(say(x)) for x in ('Two men guard the number ten.', 'He does it in 7 of 10 games.', 'Eight passes later he is free.', 'The number 8 runs 30 metres.')], [0, 0, 1, 1])
+        self.assertEqual([match.article(x) for x in ('Chelsea FC', 'FC Barcelona', 'Bayer Leverkusen', 'A.C. Milan', 'Inter Milan', 'Hansa Rostock', None)], ['Chelsea F.C.', 'FC Barcelona', 'Bayer 04 Leverkusen', 'AC Milan', 'Inter Milan', 'Hansa Rostock', None])
+
+    def test_a_press_stands_high(self):
+        q = writer.tidy(self.topic() and self.good)
+        back = lambda block: min(p['p'][30][1] for p in rebuild.rebuild(dict(q, block=block))[0]['players'] if p['team'] == 'def' and not p['gk'])
+        self.assertGreater(back('high'), back('mid') + 8)
+        self.assertGreater(back('mid'), back('low') + 3)
+
     # ---- by itself, every day
+    def test_the_strongest_thing_of_the_day(self):
+        today, lead = datetime.datetime.now(supply.CAIRO).date(), self.topic()
+        lead['items'][0]['day'] = today.isoformat()
+        game = dict(self.games[0], day=today.isoformat())
+        wiki.recent = lambda day, back, clubs=None: [game]
+        watch.save(os.path.join(watch.HOME, 'ideas.json'), dict(at=0, seen='', ideas=[lead, dict(lead, id='weak', strength=1, idea='Something small.', items=lead['items']), dict(lead, id='g', kind='goal')]))
+        best = supply.strongest(today, supply.journal(), None)
+        self.assertEqual([(k, x.get('id')) for _, k, x in best], [('matches', None), ('topics', 'abc')])                # Arsenal against United is big, and a weak topic is nothing
+        self.assertEqual([k for _, k, _ in supply.strongest(today, supply.journal(), 'topics')], ['matches', 'topics'])
+        supply.ENOUGH, old = 99, supply.ENOUGH
+        try:
+            self.answers(self.good)
+            r = supply.run(['auto', '--left', '9'])
+            self.assertEqual((r['kind'], r['id']), ('topic', 'topic-wait-for-the-press'))
+            self.assertEqual(list(worker.episodes())[0], r['id'])
+            self.assertEqual(supply.told_topics(), ['How Chelsea wait for the press'])
+            with self.assertRaises(supply.Nothing):
+                supply.run(['auto', '--left', '9'])  # one a day
+            self.answers(self.good)
+            self.assertEqual(supply.run(['topic', 'How Napoli press'])['id'], 'topic-wait-for-the-pressb')              # but he may always ask for more
+            with self.assertRaises(supply.Nothing):
+                supply.run(['idea', 'gone'])
+        finally:
+            supply.ENOUGH = old
+
     def test_the_supply(self):
         today = datetime.datetime.now(supply.CAIRO).date()
         game = dict(self.games[0], day=today.isoformat())
@@ -262,6 +330,36 @@ class Auto(unittest.TestCase):
         self.answers(nulls(dict(a, slug='one-two'), writer.PLAY_SCHEMA))
         r = supply.run(['auto', '--left', '2'])
         self.assertEqual((r['kind'], r['id']), ('play', 'play-one-two'))
+
+    def test_the_long_video_of_the_week(self):
+        """A topic first. Five goals only when no topic has enough facts, or when it failed twice."""
+        lead, calls, long_ = self.topic(), [], supply.long
+        wiki.recent = lambda day, back, clubs=None: []
+        watch.save(os.path.join(watch.HOME, 'ideas.json'), dict(at=0, seen='', ideas=[dict(lead, id='thin', rich=False), lead, dict(lead, id='g', kind='goal')]))
+        old, week = (topic.long_video, long_.write), long_.week_id(datetime.datetime.now(supply.CAIRO).date())
+        packs = lambda i: [dict(id=i, kind='week', parts=[i + '-1']), dict(id=i + '-1', kind='part')]
+
+        def by_topic(name, day, leads, made, folder):
+            calls.append((name, [q['id'] for q in leads], os.path.basename(folder)))
+            if self.bad:
+                raise stage.Bad(self.bad.pop(0))
+            return packs(name)
+        topic.long_video, long_.write = by_topic, lambda *a: calls.append('goals') or packs(week)
+        notes = long_.Notes(os.path.join(supply.MADE, 'week-notes', week + '-topic'))
+        try:
+            notes.put('plan', dict(title='x'))
+            self.bad = ['one part is not good yet', 'still not']
+            with self.assertRaises(stage.Bad):       # the next try goes on with this topic
+                supply.run(['week'])
+            self.assertEqual(calls, [(week, ['abc'], week + '-topic')])
+            self.assertEqual(supply.run(['week'])['id'], week)
+            self.assertEqual(calls[1:], [(week, ['abc'], week + '-topic'), 'goals'])
+            self.assertEqual(supply.run(['week'])['id'], week)                                            # this week has one
+            self.assertEqual(len(calls), 3)
+            self.assertEqual(supply.run(['week', 'abc'])['id'], week + 'b')                               # but he may want another topic
+            self.assertEqual(calls[-1], (week + 'b', ['abc'], week + '-abc'))
+        finally:
+            topic.long_video, long_.write = old
 
     # ---- the AI tools
     def test_the_tools_get_no_keys_and_no_power(self):

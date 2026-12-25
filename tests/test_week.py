@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from datetime import datetime
 
+os.environ['B2B_CHECK'] = '1'                      # no check may ask the real AI
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path[:0] = [os.path.join(ROOT, 'tests'), os.path.join(ROOT, 'tools'), os.path.join(ROOT, 'tools', 'auto'), os.path.join(ROOT, 'tools', 'plays')]
 import bot
