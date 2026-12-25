@@ -123,6 +123,9 @@ class Factory(Analysts, Weekly):
     def out(self):
         return OUT
 
+    def made_here(self, name):
+        return os.path.join(MADE, name)
+
     def path_of(self, i):
         return path_of(i)
 

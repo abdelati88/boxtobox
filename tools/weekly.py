@@ -47,11 +47,11 @@ class Weekly:
         return dict(id=j['id'], title=pack['title'], status=j['status'], parts=[dict(id=p['id'], name=n, status=p['status'], look=look.get(p['id'])) for p, n in zip(self.parts(j), pack['names'])])
 
     # ---- a new video
-    def week_due(self):
-        """Once a week, from Monday morning on. A limit of the AI tool only delays it."""
-        now = datetime.datetime.now(bot.CAIRO)
+    def week_due(self, now=None):
+        """Once a week, from Monday morning on. A limit of the AI tool only delays it. At the weekend only a video that was begun goes on."""
+        now = now or datetime.datetime.now(bot.CAIRO)
         i = self.week_id(now.date())
-        return now.weekday() <= 4 and now.hour >= 6 and i not in self.packs and i not in self.s['jobs'] and self.s.get('week_tries', {}).get(i, 0) < TRIES
+        return (now.weekday() <= 4 or os.path.isdir(os.path.join(self.made_here('week-notes'), i))) and now.hour >= 6 and i not in self.packs and i not in self.s['jobs'] and self.s.get('week_tries', {}).get(i, 0) < TRIES
 
     @staticmethod
     def week_id(day):

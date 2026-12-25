@@ -1,5 +1,5 @@
 """The recording page, served on this Mac only (http://localhost:8799). It hands his recording straight to the factory, so there is no size limit.
-/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing and /status/<id> how one episode is doing, /status/<id>/look what it looks like, for whoever repairs it."""
+/youtube links the channel once: it sends him to Google's own page and takes the answer. /status shows how the factory is doing and /status/<id> how one episode is doing, /status/<id>/look what it looks like, /status/refused the last answers of the AI that our checks did not take, for whoever repairs it."""
 import html
 import http.server
 import json
@@ -11,7 +11,7 @@ import analysts
 import voice
 import weekly
 import youtube_auth
-from common import ROOT, Stop
+from common import ROOT, Stop, load
 
 PORT = 8799
 HOSTS = {f'localhost:{PORT}', f'127.0.0.1:{PORT}'}
@@ -61,6 +61,9 @@ def handler(factory):
                 return self.reply(200, self.now(urllib.parse.parse_qs(url.query).get('id', [''])[0]))
             if url.path == '/status':
                 return self.reply(200, factory.health())
+            if url.path == '/status/refused':        # answers of the AI that our checks did not take
+                path = factory.made_here('refused.json')
+                return self.reply(200, load(path) if os.path.exists(path) else [])
             if url.path.startswith('/voice/'):
                 return self.read_aloud(*url.path.split('/')[2:4])
             i, _, part = url.path.removeprefix('/status/').partition('/')
