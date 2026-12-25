@@ -5,7 +5,7 @@ s.sentDay = today;
 const n = s.next, html = (t) => String(t ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 if (!n) {
   const off = Date.now() - (s.lastPull ?? 0) > 6 * 3600000;
-  return [{json: {chat: '__OWNER__', pressable: false, text: off ? '☀️ مش قادر أبعت سكريبت النهارده، لأن الماك مقفول من فترة. افتحه واكتب "جديد".' : '☀️ خلصت كل الحلقات الجاهزة 👏 قول لـ Claude يجهّزلك غيرها.'}}];
+  return [{json: {chat: '__OWNER__', pressable: false, text: off ? '☀️ مش قادر أبعت سكريبت النهارده، لأن الماك مقفول من فترة. افتحه واكتب "جديد".' : '☀️ مفيش حلقة جاهزة لسه النهارده. المصنع بيحاول يكتب واحدة كل ساعتين. اكتب "جديد" كمان شوية.'}}];
 }
 s.next = null;
 s.seq = Math.max(Date.now(), (s.seq ?? 0) + 1);
