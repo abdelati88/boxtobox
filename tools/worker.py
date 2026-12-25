@@ -30,10 +30,11 @@ MADE = os.path.join(JOBS, 'made')                    # episodes that this Mac ma
 WAIT = 20                                            # seconds between two looks at n8n
 CAIRO = bot.CAIRO
 MAX_TRIES = 2
-FRESH = 6                                            # days that a match episode goes before the plays
+FRESH = dict(match=6, topic=12)                      # days that an episode about a match or a topic goes before the plays
 LOOK = 2 * 3600                                      # how often the Mac looks for a new match
 ID = re.compile(r'^[a-z0-9-]{3,60}$')
-SHORT = ('match', 'play')                            # the other kinds are `week`, the long video, and `part`, one of its recordings
+SHORT = ('match', 'topic', 'play')                   # a goal of a match, a topic of the football pages, a play of the library. The other kinds are `week`, the long video, and `part`, one of its recordings
+NEWS = ('match', 'topic')                            # these are about something that people talk about now
 
 
 def path_of(i):
@@ -43,7 +44,7 @@ def path_of(i):
 
 
 def episodes():
-    """All ready episodes: fresh matches first, then plays in the order of episodes/order.txt, old matches last."""
+    """All ready episodes: fresh matches and topics first, then plays in the order of episodes/order.txt, the old ones last."""
     packs, order = {}, os.path.join(ROOT, 'episodes', 'order.txt')
     for f in sorted(glob.glob(os.path.join(ROOT, 'episodes', '*.json')) + glob.glob(os.path.join(MADE, '*-*.json'))):
         try:
@@ -62,9 +63,9 @@ def episodes():
         i, p = kv
         if p['kind'] not in SHORT:
             return (3, 0, i)
-        if p['kind'] == 'match':
+        if p['kind'] in NEWS:
             old = (today - datetime.date.fromisoformat(p['day'])).days if p.get('day') else 0
-            return (0 if old <= FRESH else 2, old, i)
+            return (0 if old <= FRESH[p['kind']] else 2, old, i)
         return (1, rank.get(i, 999), i)
     return dict(sorted(packs.items(), key=place))
 
@@ -154,9 +155,9 @@ class Factory(Analysts, Weekly):
             return j
 
     def beats(self, pack, now):
-        """A new match goes before a play or an older match that he has not started to record. A match gets old, a play does not."""
+        """Something new goes before a play or something older that he has not started to record. A match gets old, a play does not."""
         old = self.packs[now['id']]
-        return pack['kind'] == 'match' and now['status'] == 'sent' and (old['kind'] == 'play' or old.get('day', '') < pack.get('day', ''))
+        return pack['kind'] in NEWS and now['status'] == 'sent' and (old['kind'] == 'play' or old.get('day', '') < pack.get('day', ''))
 
     # ---- what n8n should send at nine o'clock, even if this Mac is asleep
     def morning(self):
@@ -335,7 +336,7 @@ class Factory(Analysts, Weekly):
             self.make('auto')
         elif (self.week_due() or self.s.get('week_wanted') == self.week_id(datetime.datetime.now(CAIRO).date())) and time.time() - self.s.get('week_at', 0) > LOOK:
             self.s['week_at'] = time.time()          # after the episode of the day, never instead of it
-            self.make('week')
+            self.make('week', *([self.s['week_which']] if self.s.get('week_which') else []))
 
     def made(self):
         path, asked = os.path.join(MADE, 'last.json'), self.asked
@@ -353,11 +354,11 @@ class Factory(Analysts, Weekly):
             if now and self.beats(pack, now):
                 self.move(now['id'], 'later')
                 now = None
-            if asked or (pack['kind'] == 'match' and not now and datetime.datetime.now(CAIRO).hour >= 9):
+            if asked or (pack['kind'] in NEWS and not now and datetime.datetime.now(CAIRO).hour >= 9):
                 self.offer(pack)
         elif asked:
-            why = dict(nothing='مفيش ماتش تاني خلص قريب أقدر أحكيه.', no_ai='أداة الذكاء الاصطناعي على الماك مردتش. جرّب كمان شوية.', offline='النت على الماك مش شغال.', bad='ملقيتش تقارير كفاية أتأكد منها عن الماتش ده، فمكتبتش حاجة مش متأكد منها.')
-            self.line.say('⚠️ ' + why.get(r.get('error'), 'حصلت مشكلة وأنا بكتب الحلقة. جرّب تاني.') + ('' if r.get('error') == 'nothing' else '\nوعندك "جديد" لحلقة جاهزة دلوقتي.'))
+            why = dict(stop=r.get('why', ''), nothing='مفيش حاجة جديدة أقدر أحكيها دلوقتي.', no_ai='أداة الذكاء الاصطناعي على الماك مردتش. جرّب كمان شوية.', offline='النت على الماك مش شغال.', bad='ملقيتش مقالات وتقارير كفاية أتأكد منها عن ده، فمكتبتش حاجة مش متأكد منها.')
+            self.line.say('⚠️ ' + why.get(r.get('error'), 'حصلت مشكلة وأنا بكتب الحلقة. جرّب تاني.') + ('' if r.get('error') in ('nothing', 'stop') else '\nوعندك "جديد" لحلقة جاهزة دلوقتي.'))
 
     # ---- the script read aloud
     def read_aloud(self):

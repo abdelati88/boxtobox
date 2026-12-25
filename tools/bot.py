@@ -98,13 +98,15 @@ def script(pack, only=None):
 
 def card(pack, again=False):
     """Today's episode, ready to read."""
-    head = '⏳ لسه مستنية تسجيلك' if again else ('⚽️ حلقة ماتش' if pack['kind'] == 'match' else '☀️ حلقة النهارده')
+    head = '⏳ لسه مستنية تسجيلك' if again else dict(match='⚽️ حلقة ماتش', topic='🧠 حلقة النهارده').get(pack['kind'], '☀️ حلقة النهارده')
     look = ''
     if pack.get('look'):                             # written from match reports: he sees the goal once before he says it
         sites = '، '.join(dict.fromkeys(p['site'] for p in pack.get('pages', [])))
         look = f'👀 الأول شوف الجول نص دقيقة واتأكد إن الكلام مظبوط:\n{pack["look"]}\n(كتبتها من {sites}. أماكن اللاعيبة تقريبية)\n\n'
+    elif pack['kind'] == 'topic':
+        look = f'📚 المعلومات من {"، ".join(dict.fromkeys(p["site"] for p in pack.get("pages", [])))}. والرسم مثال للفكرة، مش لقطة من ماتش.\n\n'
     if (pack.get('idea') or {}).get('items'):
-        look = f'💡 الفكرة دي بيتكلم عنها: {"، ".join(list(dict.fromkeys(x["name"] for x in pack["idea"]["items"]))[:4])}\n\n{look}'
+        look = f'💡 الموضوع ده بيتكلم عنه: {"، ".join(list(dict.fromkeys(x["name"] for x in pack["idea"]["items"]))[:4])}\n\n{look}'
     text = (f'{head}: {pack["title"]}\n{pack["why"]}\n\n{look}📖 اقرا السطور دي بصوتك:\n\n{script(pack)}\n\n'
             f'🎙 التسجيل من الماك: {PAGE}\n(الكلام بيظهر تحت الكاميرا سطر سطر)\nأو صوّر بالموبايل وابعت الفيديو هنا.')
     return dict(id=pack['id'], text=text, buttons=[[dict(text='🔁 حلقة تانية', data=f'next:{pack["id"]}'), dict(text='⏭ مش النهارده', data=f'skip:{pack["id"]}')]])
@@ -139,7 +141,8 @@ def week_card(pack, parts=None):
     rows = '\n'.join(f'{sign[p["status"]] + " " if parts else ""}{k}. {n}' for k, (n, p) in enumerate(zip(pack['names'], parts or pack['names']), 1))
     left = sum(p['status'] in ('open', 'again') for p in parts) if parts else 0
     how = (f'فاضل {left} من {len(parts)}.' if left else 'كل الأجزاء اتسجلت.') if parts else f'حوالي 7 دقايق، وهتسجّله على {len(pack["parts"])} أجزاء صغيرين، كل جزء حوالي دقيقة. سجّل جزء أو اتنين في اليوم، مش لازم مرة واحدة.'
-    look = '' if parts else '\n\n👀 شوف الأجوال الأول:\n' + '\n'.join(f'{x["name"]}: {x["url"]}' for x in pack['looks'])
+    rest = [('👀 شوف الأجوال الأول', pack['looks']), ('👀 الصفحات اللي اتكلمت عن الموضوع', pack.get('talk', []))]
+    look = '' if parts else ''.join(f'\n\n{head}:\n' + '\n'.join(f'{x["name"]}: {x["url"]}' for x in some) for head, some in rest if some)
     return (f'🎬 الفيديو الطويل بتاع الأسبوع: {pack["title"]}\n{pack["why"]}\n\n{how}\n\n{rows}{look}\n\n🎙 التسجيل من الماك: {PAGE}\nدوس "الفيديو الطويل" فوق. كل جزء بيتركّب لوحده، ولما يخلصوا بجمّعهم وأبعتلك الفيديو توافق عليه.')
 
 
@@ -154,5 +157,5 @@ def week_review(pack, r, weak=()):
     return text
 
 
-HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت. لو فيه ماتش كبير خلص، حلقته بتيجي لوحدها.\n• كل يوم اتنين: فيديو طويل، 7 دقايق، بتسجّله على أجزاء صغيرة. "طويل" بيوريك وصلت فيه لفين.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n'
-        '• اكتب "ماتش أرسنال" أو أي فريق كبير، وأنا أكتب حلقة عن آخر ماتش ليه.\n• اكتب "أفكار" وشوف المحللين بيتكلموا عن إيه، و"فكرة 2" أكتبها حلقة بطريقتنا.\n• اكتب "مصادر" وشوف بتابع مين، وضيف أو شيل.\n• اكتب "حالة" عشان تعرف وصلت لفين.')
+HELP = ('اللي أقدر أعمله:\n• كل يوم الساعة 9 ببعتلك سكريبت: أقوى موضوع الصفحات بتتكلم عنه، أو جول من ماتش كبير.\n• شفت بوست أو فيديو عجبك؟ ابعتلي اللينك وأنا أعمله بطريقتنا. أو اكتب "موضوع" وبعدها الفكرة.\n• كل يوم اتنين: فيديو طويل، 7 دقايق، بتسجّله على أجزاء صغيرة. "طويل" بيوريك وصلت فيه لفين.\n• ابعتلي فيديو وانت بتقراه، وأنا بركّب الحلقة.\n• اكتب "جديد" لو عايز حلقة دلوقتي.\n'
+        '• اكتب "ماتش أرسنال" أو أي فريق كبير، وأنا أكتب حلقة عن آخر ماتش ليه.\n• اكتب "أفكار" وشوف الصفحات بتتكلم عن إيه. "فكرة 2" أكتبها حلقة، و"طويل 2" أكتبها فيديو طويل.\n• اكتب "مصادر" وشوف بتابع مين، وضيف أو شيل.\n• اكتب "حالة" عشان تعرف وصلت لفين.')
