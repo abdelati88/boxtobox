@@ -123,7 +123,7 @@ def episode(match):
         head = dict(id=ident(match, goal), kind='match', title=q['title'], why=q['why'],
                     description=f'{q["lesson"]}\n\n{row(goal["after"])}, {goal["minute"]}\' {goal["full"]}. The board is drawn from match reports, so positions are approximate.\nReports: {sites}.',
                     hashtags=['#football', '#soccer', '#tactics', *q['hashtags'][:2], '#shorts'], kits=kits(match[att + '_article'], match[de + '_article']),
-                    score=dict(minute=goal['minute'] + "'", before=row(goal['before']), after=row(goal['after'])), credit=CREDIT,
+                    sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=dict(minute=goal['minute'] + "'", before=row(goal['before']), after=row(goal['after'])), credit=CREDIT,
                     day=match['day'], pages=pages, look=f'https://www.youtube.com/results?search_query={short(match["home"])}+{short(match["away"])}+{goal["name"]}+goal+highlights'.replace(' ', '+'))
         return stage.make(q, scene, moments, acts, head)
 

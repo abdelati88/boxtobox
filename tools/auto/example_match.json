@@ -10,7 +10,7 @@ FACTS OF THE EXAMPLE
 
 ANSWER (unused fields, which are null, are left out here to save space)
 {"phase":"settled","back_line_att":4,"back_line_def":3,
-"people":[{"id":"guimaraes","name":"Guimarães","team":"att","pos":"RDM"},{"id":"white","name":"White","team":"att","pos":"RB"},{"id":"havertz","name":"Havertz","team":"att","pos":"CF"}],
+"people":[{"id":"guimaraes","name":"Guimarães","ipa":"ɡˌɪməɹˈaɪʃ","team":"att","pos":"RDM"},{"id":"white","name":"White","team":"att","pos":"RB"},{"id":"havertz","name":"Havertz","ipa":"hˈɑːvɜːts","team":"att","pos":"CF"}],
 "steps":[{"who":"guimaraes","do":"carry","at":[4,24],"to":[6,20],"first_time":false,"wait":0},
 {"who":"guimaraes","do":"chip","at":[6,20],"first_time":false,"wait":0},
 {"who":"white","do":"header pass","at":[10,5],"first_time":true,"wait":0},
