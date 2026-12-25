@@ -176,7 +176,10 @@ class Talk(unittest.TestCase):
             with open(voice.file(self.f.packs[a], 3), 'w') as f:
                 f.write('sound')
             self.assertEqual(get(f'/voice/{a}/3'), b'sound')
-            for path in (f'/voice/{a}/4', f'/voice/{a}/..%2f3', f'/voice/{a}', '/voice/x/3', '/voice/', '/status/x'):
+            drawn, self.f.look = [], lambda i: drawn.append(i) or (voice.file(self.f.packs[a], 3) if drawn[1:] else None)
+            self.assertIn(b'half a minute', get(f'/status/{a}/look'))
+            self.assertEqual(get(f'/status/{a}/look'), b'sound')
+            for path in (f'/voice/{a}/4', f'/voice/{a}/..%2f3', f'/voice/{a}', '/voice/x/3', '/voice/', '/status/x', '/status/x/look', f'/status/{a}/x'):
                 with self.assertRaises(urllib.error.HTTPError):
                     get(path)
         finally:
