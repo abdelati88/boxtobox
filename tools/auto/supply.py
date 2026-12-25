@@ -1,0 +1,158 @@
+#!/usr/bin/env python3
+"""Keeps episodes coming, by itself. The worker starts it in the background; nobody has to call it.
+
+  supply.py auto --left N      an episode about yesterday's big match, if there was one; otherwise a new play when fewer than KEEP are left
+  supply.py match [club]       the newest match (of that club), because he asked for it in the bot
+  supply.py play               one more play
+
+The episode goes to jobs/made/, and what happened to jobs/made/last.json: {"id": ...} or {"error": code, "why": text}.
+"""
+import datetime
+import os
+import re
+import sys
+import traceback
+import zoneinfo
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
+import match
+import plays
+import wiki
+import writer
+from brain import NoBrain
+from common import ROOT, load, save
+from stage import Bad
+
+MADE = os.path.join(ROOT, 'jobs', 'made')
+KEEP, TRIES = 5, 2
+ENOUGH = 11.5                                        # how interesting a match must be to get an episode without being asked
+CAIRO = zoneinfo.ZoneInfo('Africa/Cairo')
+
+
+class Nothing(Exception):
+    pass
+
+
+def journal(update=None):
+    path = os.path.join(MADE, 'journal.json')
+    j = load(path) if os.path.exists(path) else dict(matches={}, plays={})
+    if update:
+        update(j)
+        save(path, j)
+    return j
+
+
+def key(m):
+    return f'{m["day"]} {m["home"]} {m["away"]}'
+
+
+def keep(pack):
+    if not re.fullmatch(r'[a-z0-9-]{3,52}', pack['id']):
+        raise Bad('bad id ' + pack['id'])
+    save(os.path.join(MADE, pack['id'] + '.json'), pack, compact=True)
+    return pack['id']
+
+
+def make_match(club=None, asked=False):
+    today = datetime.datetime.now(CAIRO).date()
+    done = journal()['matches']
+    if not asked and any(x.get('made') == today.isoformat() for x in done.values()):
+        raise Nothing('today already has a match episode')
+    found = [m for m in wiki.recent(today, 9 if asked else 1, [club] if club else None) if wiki.tellable(m)]
+    if asked:                                        # the newest one first, then the most interesting
+        found = sorted(found, key=lambda m: (m['day'], wiki.interest(m)), reverse=True)
+        found = [m for m in found if not done.get(key(m), {}).get('id')] or found
+    else:
+        found = [m for m in found if wiki.interest(m) >= ENOUGH and not done.get(key(m), {}).get('id') and done.get(key(m), {}).get('tries', 0) < TRIES]
+    if not found:
+        raise Nothing('no finished match to tell')
+    m = found[0]
+    print(datetime.datetime.now().isoformat(timespec='seconds'), 'match:', m['home'], m['score'], m['away'], m['day'], flush=True)
+
+    def note(**q):
+        journal(lambda j: j['matches'].setdefault(key(m), dict(tries=0)).update(q))
+    note(tries=done.get(key(m), {}).get('tries', 0) + 1)
+    try:
+        i = keep(match.episode(m))
+    except Bad as e:
+        note(why=str(e)[:500])
+        raise Bad(f'{m["home"]} {m["score"]} {m["away"]}: {e}')
+    except NoBrain:
+        note(tries=done.get(key(m), {}).get('tries', 0))      # not the match's fault
+        raise
+    note(id=i, made=today.isoformat())
+    return i
+
+
+def used():
+    """Goals of the library that already became an episode."""
+    out = set()
+    for folder in (os.path.join(ROOT, 'episodes'), MADE):
+        for f in os.listdir(folder) if os.path.isdir(folder) else []:
+            if f.startswith('play-') and f.endswith('.json'):
+                out.add(load(os.path.join(folder, f)).get('source'))
+    with open(os.path.join(plays.LIBRARY, 'used.txt'), encoding='utf-8') as f:
+        return out | set(f.read().split())
+
+
+def worth(entry):
+    """Long moves with many players and good tracking first."""
+    t = [a for a in entry['acts']]
+    return min(6, len(t)) + 2 * entry['quality']['seen'] + entry['quality']['goal_tracked'] + sum('run: ' in f for f in entry['facts']) * .4
+
+
+def make_play():
+    j, gone = journal(), used()
+    left = [plays.load(n) for n in plays.names() if n not in gone and j['plays'].get(n, {}).get('tries', 0) < TRIES]
+    if not left:
+        raise Nothing('every goal of the library is used')
+    e = max(left, key=worth)
+    journal(lambda j: j['plays'].setdefault(e['id'], dict(tries=0)).update(tries=j['plays'].get(e['id'], {}).get('tries', 0) + 1))
+    facts = '\n'.join('- ' + f for f in e['facts'])
+    allowed = {n for f in e['facts'] for n in writer.numbers(f)} | {round(float(x)) for f in e['facts'] for x in re.findall(r'\d+\.\d+', f)} | {int(p['n']) for p in e['scene']['players']}
+    pack, _ = writer.write('play', writer.play_prompt(e), writer.PLAY_SCHEMA, lambda q: plays.episode(e, q), facts, allowed)
+    taken = {f[:-5] for folder in (os.path.join(ROOT, 'episodes'), MADE) if os.path.isdir(folder) for f in os.listdir(folder)}
+    while pack['id'] in taken:
+        pack['id'] = pack['id'][:44] + '-' + e['id'][-4:] if not pack['id'].endswith(e['id'][-4:]) else pack['id'] + 'b'
+    return keep(pack)
+
+
+def run(args):
+    what = args[0] if args else 'auto'
+    left = int(args[args.index('--left') + 1]) if '--left' in args else 0
+    if what == 'match':
+        return dict(kind='match', id=make_match(next((a for a in args[1:] if not a.startswith('--') and not a.isdigit()), None), asked=True))
+    if what == 'play':
+        return dict(kind='play', id=make_play())
+    try:
+        return dict(kind='match', id=make_match())
+    except (Nothing, Bad, OSError) as e:             # no match, or no good reports: the plays keep the channel going
+        print('  ', e, flush=True)
+        if left >= KEEP:
+            raise Nothing('enough plays are ready')
+    return dict(kind='play', id=make_play())
+
+
+def main():
+    os.makedirs(MADE, exist_ok=True)
+    try:
+        r = run(sys.argv[1:])
+    except Nothing as e:
+        r = dict(error='nothing', why=str(e))
+    except NoBrain as e:
+        r = dict(error='no_ai', why=str(e)[:600])
+    except Bad as e:
+        r = dict(error='bad', why=str(e)[:600])
+    except OSError as e:
+        r = dict(error='offline', why=str(e)[:300])
+    except Exception as e:
+        traceback.print_exc()
+        r = dict(error='crash', why=f'{type(e).__name__}: {e}'[:300])
+    r['at'] = datetime.datetime.now(CAIRO).isoformat(timespec='minutes')
+    save(os.path.join(MADE, 'last.json'), r)
+    print(r, flush=True)
+
+
+if __name__ == '__main__':
+    main()

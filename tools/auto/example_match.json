@@ -1,0 +1,28 @@
+FACTS OF THE EXAMPLE
+- Arsenal 3–1 Manchester United after this goal (2–1 before it), minute 49, scorer Kai Havertz
+- At half time United took off a midfielder, brought on a defender and changed to five at the back
+- The goal came four minutes after the restart
+- The move had 17 passes
+- Bruno Guimarães lifted the ball from the edge of the box into the inside right channel
+- Right back Ben White ran forward and got there first
+- White did not shoot; he headed the ball back across goal
+- Havertz met it first time, stretching, from very close range, into the roof of the net
+
+ANSWER (unused fields, which are null, are left out here to save space)
+{"phase":"settled","back_line_att":4,"back_line_def":3,
+"people":[{"id":"guimaraes","name":"Guimarães","team":"att","pos":"RDM"},{"id":"white","name":"White","team":"att","pos":"RB"},{"id":"havertz","name":"Havertz","team":"att","pos":"CF"}],
+"steps":[{"who":"guimaraes","do":"carry","at":[4,24],"to":[6,20],"first_time":false,"wait":0},
+{"who":"guimaraes","do":"chip","at":[6,20],"first_time":false,"wait":0},
+{"who":"white","do":"header pass","at":[10,5],"first_time":true,"wait":0},
+{"who":"havertz","do":"volley","at":[1.5,3.2],"first_time":true,"wait":0,"end":"middle high"}],
+"runs":[{"who":"white","from":[20,25],"to":[10.4,5.5],"start":"s1","end":"s3"}],"guards":[],"free":[],
+"slug":"over-the-top","title":"Five at the back? Go over them","why":"يونايتد نزّل مدافع خامس، وبعد 4 دقايق أرسنال لعبها من فوقهم كلهم.","lesson":"When a team defends deep with five, the space is above and behind them.","hashtags":["#arsenal","#rightback"],"goal_after":6,
+"lines":[
+{"text":"Man United put five at the back. It lasted four minutes.","say":"Man United put five at the back. It lasted four minutes.","from":"start","to":"s1","sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
+{"text":"17 passes in this move. Watch the last two.","say":"Seventeen passes in this move. Watch the last two.","from":"s1","to":"s1+0.6","sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
+{"text":"Guimarães has the ball at the edge of the box.","say":"Gimaraesh has the ball at the edge of the box.","from":"s1+0.6","to":"e1","sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
+{"text":"And the right back, Ben White, is already running.","from":"e1","to":"e2","sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"}]},
+{"text":"One chip over the defence. White gets there first.","from":"e2","to":"s3-0.1","sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"},{"do":"ball","from":"e2","to":"s3"}]},
+{"text":"He doesn't shoot. He heads it back across goal to Havertz.","say":"He doesn't shoot. He heads it back across goal to Hahverts.","from":"s3-0.1","to":"s4-0.15","sync":[{"word":"heads","moment":"e3"}],"marks":[{"do":"star","who":"white"},{"do":"star","who":"havertz","word":"Havertz"},{"do":"ball","from":"e3","to":"goal"}]},
+{"text":"Roof of the net. 3-1.","say":"Roof of the net. Three-one.","from":"goal","to":"goal","sync":[],"marks":[]},
+{"text":"So when they sit deep, don't go through them. Go over them.","from":"e1","to":"e2+0.3","sync":[],"marks":[{"do":"arrow","who":"white","from":"s1","to":"s3","word":"through","text":"1 run"},{"do":"arrow","who":"ball","from":"e2","to":"s3","word":"over","text":"2 over"}]}]}
