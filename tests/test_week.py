@@ -220,6 +220,25 @@ class Week(unittest.TestCase):
         self.f.week_written(dict(kind='week', error='no_ai'), True)
         self.assertEqual(self.f.s['week_wanted'], 'week-1228')
 
+    def test_a_new_version_goes_on_by_itself(self):
+        made = []
+        self.f.make = lambda *what, asked=False: made.append(what) or True
+        self.f.after_update('one')
+        self.assertNotIn('week_wanted', self.f.s)    # nothing was begun
+        os.makedirs(self.f.made_here('week-notes/week-1228'))
+        self.f.s.update(week_tries={'week-1228': weekly.TRIES}, week_at=9e9, made_at=9e9)
+        self.f.after_update('one')                   # the same version: it knows that it cannot
+        self.f.look_for_new()
+        self.assertEqual(made, [])
+        self.f.after_update('two')
+        self.f.look_for_new()
+        self.assertEqual(made, [('week',)])
+        for _ in range(weekly.TRIES):                # and it does not try for ever
+            self.assertEqual(self.f.s['week_wanted'], 'week-1228')
+            self.f.week_written(dict(kind='week', error='bad', why='no good script'), False)
+        self.assertNotIn('week_wanted', self.f.s)
+        self.assertIn('معداش الفحص', self.line.sent[-1][0])
+
     def test_the_weekend_only_finishes(self):
         saturday = datetime(2027, 1, 2, 10, 0)
         self.assertFalse(self.f.week_due(saturday))  # nothing new at the weekend

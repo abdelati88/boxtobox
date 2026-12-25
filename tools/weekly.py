@@ -71,6 +71,17 @@ class Weekly:
         self.keep()
         return True
 
+    def after_update(self, version):
+        """What the old version could not finish, the new one tries at once. He does not have to ask for it."""
+        if not version or self.s.get('version') == version:
+            return
+        i = self.week_id(datetime.datetime.now(bot.CAIRO).date())
+        self.s['version'] = version
+        if os.path.isdir(os.path.join(self.made_here('week-notes'), i)) and i not in self.packs and i not in self.s['jobs']:
+            self.s.setdefault('week_tries', {}).pop(i, None)
+            self.s['week_wanted'], self.s['week_at'] = i, 0
+        self.keep()
+
     def offer_new_week(self, asked=False):
         new = sorted((p for i, p in self.packs.items() if p['kind'] == 'week' and i not in self.s['jobs'] and all(x in self.packs for x in p['parts'])), key=lambda p: p['day'], reverse=True)
         now = self.week()
@@ -114,9 +125,12 @@ class Weekly:
         elif r.get('error') in ('bad', 'crash', 'nothing'):
             n = self.s.setdefault('week_tries', {})
             n[i] = n.get(i, 0) + 1
+            if n[i] >= TRIES:
+                self.s.pop('week_wanted', None)
             self.keep()
             if asked or n[i] == TRIES:
-                self.line.say('⚠️ معرفتش أكمل الفيديو الطويل: ' + ('مفيش 5 أجوال عليهم تقارير كفاية الأسبوع ده.' if r['error'] != 'crash' else 'حصلت مشكلة وأنا بكتبه.') + (' هحاول تاني لوحدي.' if n[i] < TRIES else ' الأسبوع الجاي هيبقى فيه واحد.'))
+                why = 'حصلت مشكلة وأنا بكتبه.' if r['error'] == 'crash' else 'مفيش 5 أجوال عليهم تقارير كفاية الأسبوع ده.' if r['error'] == 'nothing' or 'good reports' in r.get('why', '') else 'فيه جزء منه معداش الفحص.'
+                self.line.say(f'⚠️ معرفتش أكمل الفيديو الطويل: {why}' + (' اللي اتكتب محفوظ، وهحاول تاني لوحدي.' if n[i] < TRIES else ' الأسبوع الجاي هيبقى فيه واحد.'))
         elif asked:
             self.line.say('⏸ أداة الذكاء الاصطناعي على الماك وصلت حدها دلوقتي، أو النت فصل. اللي اتكتب محفوظ، وهكمّل لوحدي بعد ساعتين.')
             self.s['week_wanted'] = i

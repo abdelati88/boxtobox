@@ -576,6 +576,7 @@ def main():
         raise SystemExit('already running')
     line = bot.Line(bot.config())
     f = Factory(line)
+    f.after_update(update.version())
     import page
     page.serve(f)
     day, quiet = None, 0

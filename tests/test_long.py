@@ -112,6 +112,15 @@ class Long(unittest.TestCase):
         self.assertEqual([x['text'] for x in next(s for s in last['show'] if s['k'] == 'list')['items']], ['Go over them'] * 5)
         self.assertEqual([s['a'] for s in parts[3]['show'] if s['k'] == 'card'], ['3'])
 
+    def test_a_chapter_may_say_its_own_number(self):
+        """The facts of the fourth goal do not have to contain a four."""
+        plain = lambda t: t.replace('changed to five at the back', 'changed to a deeper defence').replace('came four minutes after', 'came soon after').replace('four minutes after half time', 'very soon after half time').replace(
+            'Now it is five at the back', 'Now they defend very deep').replace('over five men', 'over everybody').replace('through five defenders', 'through the defenders').replace('in front of the five', 'in front of them')
+        self.facts, self.chapter = [plain(f) for f in self.facts], json.loads(plain(json.dumps(self.chapter, ensure_ascii=False)))
+        _, *parts = self.write()
+        self.assertEqual([p['lines'][0]['text'].split('.')[0] for p in parts[1:6]], ['Number one', 'Number two', 'Number three', 'Number four', 'Number five'])
+        self.assertFalse(os.path.exists(writer.REFUSED))
+
     def test_a_pause_loses_nothing(self):
         self.stop_at = 'chapter 3'
         with self.assertRaises(brain.NoBrain):

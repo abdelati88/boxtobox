@@ -224,7 +224,7 @@ def write_chapter(k, g, plan, before, week):
         move = g.move(a)
         return match.directed(move, lambda: wide.make('goal', a, [move], dict(head, sounds={p['name']: p['ipa'][:40] for p in a['people'] if p.get('ipa')}), card=dict(number=str(k + 1), text=g.goal['full'], sub=f'{g.score["after"]}, {g.score["minute"]}'),
                                                       note=a['note'], tag=f'{k + 1} / {GOALS}', least=LEAST['goal']))
-    pack, a = writer.write(f'chapter {k + 1}', chapter_prompt(k, g, q['angle'], q['note'], plan['theme'], before), CHAPTER, build, g.text, g.allowed, names=True, more=g.check_people, shape=check_chapter(k), polish=False, but=OK, rounds=7)
+    pack, a = writer.write(f'chapter {k + 1}', chapter_prompt(k, g, q['angle'], q['note'], plan['theme'], before), CHAPTER, build, g.text, g.allowed | {k + 1}, names=True, more=g.check_people, shape=check_chapter(k), polish=False, but=OK, rounds=7)
     return dict(pack=pack, story=a)
 
 
@@ -252,7 +252,7 @@ THE END: 8 to 11 lines, 60 to 95 words.
 {STYLE}
 
 THE PICTURE
-- A line either shows a goal: `goal` = its number, `from` and `to` = moments of THAT goal, 0 to 3 seconds apart, `poster` null. Or his face is big and words stand next to it: `poster` = 1 to 3 rows with "|" between them, at most 17 letters each ("Nobody looks|behind him"), and goal, from and to are null. Line 1 of the opening and the first and last line of the end have a poster.
+- A line either shows a goal: `goal` = its number, `from` and `to` = moments of THAT goal, 0 to 3 seconds apart, `poster` null. Or his face is big and words stand next to it: `poster` = 1 to 3 rows with "|" between them, at most 17 letters each ("Nobody looks|behind him"), and goal, from and to are null. Line 1 of the opening has a poster. In the end only the five goal lines show a goal; all its other lines have a poster.
 - `view`: "tv", "top" from high above, "left" or "right" from that touchline.
 {MARKS}"""
 
@@ -286,7 +286,7 @@ def write_frame(goals, plan, chapters, week):
                 if not x.get('poster') and not (x.get('goal') is not None and 0 <= x['goal'] < GOALS and x.get('from') and x.get('to')):
                     bad.append(where + f'line {i} needs a poster, or goal, from and to')
             if name == 'end' and [x['goal'] for x in lines if not x.get('poster')] != list(range(GOALS)):
-                bad.append(where + 'the five goals come in order, exactly one line for each')
+                bad.append(where + 'the five goals come in order (0, 1, 2, 3, 4), exactly one line for each, and all other lines need a poster')
         if bad:
             return bad
         for name, n in (('opening', 1), ('end', GOALS + 2)):
