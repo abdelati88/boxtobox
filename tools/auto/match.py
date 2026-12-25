@@ -56,12 +56,12 @@ def pick(goals, answer):
     return next((g for g in same if last(g['full']) in wiki.plain(answer['scorer']) or last(g['name']) in wiki.plain(answer['scorer'])), None)
 
 
-def research(match):
+def research(match, leads=(), without=(), rich=False):
     """The goal, and facts that stand on at least two pages which our own program opened."""
-    goals = wiki.tellable(match)
+    goals = [g for g in wiki.tellable(match) if ident(match, g) not in without]
     if not goals:
         raise Bad('no goal from play that Wikipedia knows completely')
-    ask_for, bad = writer.find_prompt(match, goals), []
+    ask_for, bad = writer.find_prompt(match, goals, leads, rich), []
     for turn in range(3):
         a = ask(f'research {turn + 1}', ask_for, writer.FIND, web=True)
         goal, bad = pick(goals, a['goal']), []
@@ -72,9 +72,9 @@ def research(match):
         bad += [f'page {i} ({a["sources"][i]["url"]}): {why}' for i, why in checked if why]
         facts = [f['text'].strip() for f in a['facts'] if set(f['sources']) & set(good)]
         print(f'   pages that check out: {len(good)} of {len(checked)}, facts kept: {len(facts)} of {len(a["facts"])}', *bad, sep='\n    - ', flush=True)
-        if goal and len(good) >= 2 and len(facts) >= 3:
+        if goal and len(good) >= 2 and len(facts) >= (5 if rich else 3):
             return goal, facts, [dict(site=a['sources'][i]['site'], url=a['sources'][i]['url']) for i in good], a
-        ask_for = writer.find_prompt(match, goals) + f'\n\nYOUR LAST ANSWER\n{json.dumps(a, ensure_ascii=False)}\n\nPROBLEMS\n- ' + '\n- '.join(bad or ['too few facts']) + '\n\nKeep the goal if the pages describe it well. Find other pages for the ones that failed, copy the quotes exactly, and return the whole answer again.'
+        ask_for = writer.find_prompt(match, goals, leads, rich) + f'\n\nYOUR LAST ANSWER\n{json.dumps(a, ensure_ascii=False)}\n\nPROBLEMS\n- ' + '\n- '.join(bad or ['too few facts']) + '\n\nKeep the goal if the pages describe it well. Find other pages for the ones that failed, copy the quotes exactly, and return the whole answer again.'
     raise Bad('not enough readable match reports: ' + '; '.join(bad)[:400])
 
 
@@ -88,44 +88,83 @@ def ident(match, goal):
     return prefix(match) + re.sub('[^a-z0-9]', '', wiki.plain(goal['name']))[:10] + re.sub('[^0-9]', '', goal['minute'])
 
 
-def episode(match):
-    goal, facts, pages, a = research(match)
-    home = goal['team'] == 1
-    att, de = ('home', 'away') if home else ('away', 'home')
-    squads = {k: wiki.squad(match[k + '_article']) for k in ('home', 'away')}
-    line = lambda side: a.get(f'back_line_{side}') if a.get(f'back_line_{side}') in (3, 4, 5) else None
-    back = {side: 3 if line(side) in (3, 5) else 4 for side in ('home', 'away')}
-    row = lambda s: f'{short(match["home"])} {s} {short(match["away"])}'
-    about = [f'{match["home"]} {goal["after"]} {match["away"]} after this goal ({goal["before"]} before it), minute {goal["minute"]}, scorer {goal["full"]}', *facts]
-    text = '\n'.join('- ' + f for f in about)
-    allowed = set(writer.numbers(' '.join(about))) | {int(x) for x in re.findall(r'\d+', goal['after'] + ' ' + goal['minute'])}
-    names = {}
+class Goal:
+    """A goal that was researched: the match, the facts that hold, the pages, and what follows from them. `d` can be saved as JSON."""
 
-    def more(q):
+    def __init__(self, d):
+        self.d, self.match, self.goal, self.facts, self.pages, self.back = d, d['match'], d['goal'], d['facts'], d['pages'], d['back']
+        self.att, self.de = ('home', 'away') if self.goal['team'] == 1 else ('away', 'home')
+        self.text = '\n'.join('- ' + f for f in self.facts)
+        self.allowed = set(writer.numbers(' '.join(self.facts))) | {int(x) for x in re.findall(r'\d+', self.goal['after'] + ' ' + self.goal['minute'])}
+        self.score = dict(minute=self.goal['minute'] + "'", before=self.row(self.goal['before']), after=self.row(self.goal['after']))
+        self.lines = f'{self.match["home"]} {self.back["home"]}, {self.match["away"]} {self.back["away"]}'
+        self.look = f'https://www.youtube.com/results?search_query={short(self.match["home"])}+{short(self.match["away"])}+{self.goal["name"]}+goal+highlights'.replace(' ', '+')
+        self._squads = None
+
+    @classmethod
+    def find(cls, match, leads=(), without=(), rich=False):
+        goal, facts, pages, a = research(match, leads, without, rich)
+        line = lambda side: a.get(f'back_line_{side}') if a.get(f'back_line_{side}') in (3, 4, 5) else None
+        about = [f'{match["home"]} {goal["after"]} {match["away"]} after this goal ({goal["before"]} before it), minute {goal["minute"]}, scorer {goal["full"]}', *facts]
+        return cls(dict(match=match, goal=goal, facts=about, pages=pages, unsure=a.get('unsure', []), back={side: 3 if line(side) in (3, 5) else 4 for side in ('home', 'away')},
+                        idea=leads[a['idea']] if a.get('idea') is not None and 0 <= a['idea'] < len(leads) else None))
+
+    @property
+    def id(self):
+        return ident(self.match, self.goal)
+
+    def row(self, s):
+        return f'{short(self.match["home"])} {s} {short(self.match["away"])}'
+
+    @property
+    def squads(self):
+        if self._squads is None:
+            self._squads = {k: wiki.squad(self.match[k + '_article']) for k in ('home', 'away')}
+        return self._squads
+
+    def check_people(self, q):
+        """Everybody plays for the team that he is in, and the last step is the finish of the scorer. Puts the shirt numbers in."""
         out = []
-        if writer.names_only(q['lines'][0]['text'], [match['home'], match['away'], short(match['home']), short(match['away'])]):
-            out.append('line 1 starts with nothing but the names of the teams. Start with what is surprising')
         for p in q['people']:
-            mine, other = (squads[att], squads[de]) if p['team'] == 'att' else (squads[de], squads[att])
-            p['number'] = names[p['id']] = wiki.number(mine, p['name'])
+            mine, other = (self.squads[self.att], self.squads[self.de]) if p['team'] == 'att' else (self.squads[self.de], self.squads[self.att])
+            p['number'] = wiki.number(mine, p['name'])
             known = lambda people: any(wiki.plain(p['name']).split()[-1] in (wiki.plain(x[2]) + ' ' + wiki.plain(x[3])).split() for x in people)
             if mine and not known(mine):
-                out.append(f'{p["name"]} does not play for {match[att if p["team"] == "att" else de]}' + (f', but for {match[de if p["team"] == "att" else att]}' if known(other) else '. Remove him or correct the name'))
+                out.append(f'{p["name"]} does not play for {self.match[self.att if p["team"] == "att" else self.de]}' + (f', but for {self.match[self.de if p["team"] == "att" else self.att]}' if known(other) else '. Remove him or correct the name'))
         last = next((p['name'] for p in q['people'] if p['id'] == q['steps'][-1]['who']), '')
-        if wiki.plain(last).split()[-1:] not in (wiki.plain(goal['full']).split()[-1:], wiki.plain(goal['name']).split()[-1:]):
-            out.append(f'the last step must be the finish of {goal["name"]}')
+        if wiki.plain(last).split()[-1:] not in (wiki.plain(self.goal['full']).split()[-1:], wiki.plain(self.goal['name']).split()[-1:]):
+            out.append(f'the last step must be the finish of {self.goal["name"]}')
         return out
 
-    def build(q):
-        q.update(back_line_att=back[att], back_line_def=back[de])
-        scene, moments, acts = rebuild.rebuild(q)
-        sites = ', '.join(dict.fromkeys(p['site'] for p in pages))
-        head = dict(id=ident(match, goal), kind='match', title=q['title'], why=q['why'],
-                    description=f'{q["lesson"]}\n\n{row(goal["after"])}, {goal["minute"]}\' {goal["full"]}. The board is drawn from match reports, so positions are approximate.\nReports: {sites}.',
-                    hashtags=['#football', '#soccer', '#tactics', *q['hashtags'][:2], '#shorts'], kits=kits(match[att + '_article'], match[de + '_article']),
-                    sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=dict(minute=goal['minute'] + "'", before=row(goal['before']), after=row(goal['after'])), credit=CREDIT,
-                    day=match['day'], pages=pages, look=f'https://www.youtube.com/results?search_query={short(match["home"])}+{short(match["away"])}+{goal["name"]}+goal+highlights'.replace(' ', '+'))
-        return stage.make(q, scene, moments, acts, head)
+    def names_only(self, text):
+        m = self.match
+        return writer.names_only(text, [m['home'], m['away'], short(m['home']), short(m['away'])])
 
-    pack, _ = writer.write('match', writer.match_prompt(match, goal, text, a.get('unsure', []), f'{match["home"]} {back["home"]}, {match["away"]} {back["away"]}'), writer.MATCH_SCHEMA, build, text, allowed, names=True, more=more)
+    def move(self, q):
+        """The drawn move: {scene, moments, acts, kits, score, goal_at}."""
+        q.update(back_line_att=self.back[self.att], back_line_def=self.back[self.de])
+        scene, moments, acts = rebuild.rebuild(q)
+        return dict(scene=scene, moments=moments, acts=acts, kits=kits(self.match[self.att + '_article'], self.match[self.de + '_article']), score=self.score, goal_at=moments['goal'])
+
+
+def episode(match, leads=(), without=()):
+    """`leads` are the ideas of the analysts about this match, `without` the episodes that tell one of its goals already."""
+    g = Goal.find(match, leads, without)
+    goal, idea = g.goal, g.d['idea']
+    seen = ', '.join(dict.fromkeys(x['name'] for x in idea['items'])) if idea else ''
+
+    def more(q):
+        return (['line 1 starts with nothing but the names of the teams. Start with what is surprising'] if g.names_only(q['lines'][0]['text']) else []) + g.check_people(q)
+
+    def build(q):
+        m = g.move(q)
+        sites = ', '.join(dict.fromkeys(p['site'] for p in g.pages))
+        head = dict(id=g.id, kind='match', title=q['title'], why=q['why'],
+                    description=f'{q["lesson"]}\n\n{g.score["after"]}, {goal["minute"]}\' {goal["full"]}. The board is drawn from match reports, so positions are approximate.\nReports: {sites}.' + (f' Analysts who talk about this idea: {seen}.' if seen else ''),
+                    hashtags=['#football', '#soccer', '#tactics', *q['hashtags'][:2], '#shorts'], kits=m['kits'],
+                    sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=g.score, credit=CREDIT,
+                    day=match['day'], pages=g.pages, researched=g.d, idea=dict(ar=idea['ar'], items=idea['items']) if idea else None, look=g.look)
+        return stage.make(q, m['scene'], m['moments'], m['acts'], head)
+
+    pack, _ = writer.write('match', writer.match_prompt(match, goal, g.text, g.d['unsure'], g.lines), writer.MATCH_SCHEMA, build, g.text, g.allowed, names=True, more=more)
     return pack

@@ -1,0 +1,36 @@
+FACTS OF THE EXAMPLE
+- Arsenal 3–1 Manchester United after this goal (2–1 before it), minute 49, scorer Kai Havertz
+- At half time United took off a midfielder, brought on a defender and changed to five at the back
+- The goal came four minutes after the restart
+- The move had 17 passes
+- Bruno Guimarães lifted the ball from the edge of the box into the inside right channel
+- Right back Ben White ran forward and got there first
+- White did not shoot; he headed the ball back across goal
+- Havertz met it first time, stretching, from very close range, into the roof of the net
+
+ANSWER (unused fields, which are null, are left out here to save space)
+{"phase":"settled","back_line_att":4,"back_line_def":3,
+"people":[{"id":"guimaraes","name":"Guimarães","ipa":"ɡˌɪməɹˈaɪʃ","team":"att","pos":"RDM"},{"id":"white","name":"White","team":"att","pos":"RB"},{"id":"havertz","name":"Havertz","ipa":"hˈɑːvɜːts","team":"att","pos":"CF"}],
+"steps":[{"who":"guimaraes","do":"carry","at":[4,24],"to":[6,20],"first_time":false,"wait":0},
+{"who":"guimaraes","do":"chip","at":[6,20],"first_time":false,"wait":0},
+{"who":"white","do":"header pass","at":[10,5],"first_time":true,"wait":0},
+{"who":"havertz","do":"volley","at":[1.5,3.2],"first_time":true,"wait":0,"end":"middle high"}],
+"runs":[{"who":"white","from":[20,25],"to":[10.4,5.5],"start":"s1","end":"s3"}],"guards":[],"free":[],
+"note":"Go over them","goal_after":9,
+"lines":[
+{"text":"Number one. Arsenal against Manchester United, four minutes after half time.","view":"tv","from":"start","to":"s1","ball":true,"sync":[],"marks":[]},
+{"text":"United are losing 2-1, so they change something. Now it is five at the back.","say":"United are losing two-one, so they change something. Now it is five at the back.","view":"top","from":"s1","to":"s1","ball":true,"sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
+{"text":"Arsenal are in no hurry. 17 passes, side to side.","say":"Arsenal are in no hurry. Seventeen passes, side to side.","view":"tv","from":"s1","to":"s1+0.5","ball":true,"sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
+{"text":"Then Bruno Guimarães has the ball at the edge of the box.","say":"Then Bruno Gimaraesh has the ball at the edge of the box.","view":"tv","from":"s1+0.5","to":"e1","ball":true,"sync":[],"marks":[{"do":"star","who":"guimaraes"}]},
+{"text":"You look at him now. Look at the right back instead.","view":"tv","from":"e1","to":"e1","ball":true,"sync":[],"marks":[{"do":"star","who":"white","word":"right"}]},
+{"text":"Ben White is already running, all the way into the box.","view":"tv","from":"e1","to":"e2","ball":true,"sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"}]},
+{"text":"One chip, over five men. White gets there first.","view":"tv","from":"e2","to":"s3-0.1","ball":true,"sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"},{"do":"ball","from":"e2","to":"s3"}]},
+{"text":"He could shoot from here. He doesn't.","view":"tv","from":"s3-0.1","to":"s3","ball":true,"sync":[],"marks":[{"do":"star","who":"white"}]},
+{"text":"He heads it back across goal, and Havertz stretches for it.","say":"He heads it back across goal, and Hahverts stretches for it.","view":"tv","from":"s3","to":"s4-0.1","ball":true,"sync":[{"word":"heads","moment":"e3"}],"marks":[{"do":"star","who":"havertz","word":"Havertz"},{"do":"ball","from":"e3","to":"goal"}]},
+{"text":"Roof of the net. 3-1.","say":"Roof of the net. Three-one.","view":"tv","from":"goal","to":"goal","ball":true,"sync":[],"marks":[]},
+{"text":"Now look again, from above. Where is the free space?","view":"top","from":"e1","to":"e1","ball":true,"sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
+{"text":"Not in front of the five. Too many legs.","view":"top","from":"e1","to":"e1","ball":true,"sync":[],"marks":[{"do":"rival","who":"d_lwb d_lcb d_cb d_rcb d_rwb"}]},
+{"text":"It is behind them, and this is where White goes.","view":"top","from":"e1","to":"e2+0.3","ball":true,"sync":[],"marks":[{"do":"space","who":"white","at":"s3"},{"do":"arrow","who":"white","from":"s1","to":"s3","word":"White","text":"run"}]},
+{"text":"From the side you see the timing. He runs before the pass.","view":"right","from":"s1+0.3","to":"e2+0.3","ball":true,"sync":[],"marks":[{"do":"star","who":"white"},{"do":"run","who":"white","from":"s1","to":"s3"}]},
+{"text":"And the last ball goes back across goal, so the finish is easy.","view":"left","from":"e3-0.2","to":"s4","ball":true,"sync":[],"marks":[{"do":"star","who":"havertz"},{"do":"ball","from":"e3","to":"s4"}]},
+{"text":"So don't try to go through five defenders. Go over them.","view":"top","from":"e1","to":"e2+0.4","ball":true,"sync":[],"marks":[{"do":"arrow","who":"white","from":"s1","to":"s3","word":"through","text":"1 run"},{"do":"arrow","who":"ball","from":"e2","to":"s3","word":"over","text":"2 over"}]}]}

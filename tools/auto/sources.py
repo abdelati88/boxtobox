@@ -48,8 +48,9 @@ class Careful(urllib.request.HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, new)
 
 
-def _open(url, limit=LIMIT):
-    req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept': 'text/html,application/xhtml+xml', 'Accept-Language': 'en'})
+def _open(url, limit=LIMIT, accept='text/html,application/xhtml+xml'):
+    public(url)
+    req = urllib.request.Request(url, headers={'User-Agent': AGENT, 'Accept': accept, 'Accept-Language': 'en'})
     with urllib.request.build_opener(Careful).open(req, timeout=30) as r:
         return r.read(limit).decode(r.headers.get_content_charset() or 'utf-8', errors='replace')
 

@@ -149,12 +149,12 @@ def story(a, names=False):
     return dict(q, names=names)
 
 
-def fact_check(task, lines, facts):
+def fact_check(task, lines, facts, but=''):
     """A second look by the AI, with one question only: does a fact support this?"""
     text = '\n'.join(f'{i}. {x["text"]}' for i, x in enumerate(lines, 1))
     a = ask(task + ' fact check', f"""You are a strict fact checker for a football channel. Compare every line with the facts.
 Report a line only if it states something as true that the facts do not support or that they contradict: who did what, where, how, in which order, a number, how close or free a player was, what a defender did or thought.
-Do not report: advice in the last line, a question, "watch", "look", simple logic that follows from the facts, or style.
+Do not report: advice in the last line, a question, "watch", "look", simple logic that follows from the facts, or style.{but}
 
 FACTS
 {facts}
@@ -202,13 +202,13 @@ def first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more
 
 
 # ---- the loop
-def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda q: []):
-    """build(story) returns the episode file or raises stage.Bad. Returns (episode, story)."""
+def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda q: [], shape=check_shape, polish=True, but=''):
+    """build(story) returns the episode file or raises stage.Bad. Returns (episode, story). `shape` checks length and form, `polish` gives line 1 a second look."""
     said, tries = prompt, []
     for turn in range(ROUNDS):
         answer = ask(f'{task} script {turn + 1}', said, schema)
         q = story(answer, names)
-        bad = check_shape(q) + check_numbers(q['lines'], allowed) + more(q)
+        bad = shape(q) + check_numbers(q['lines'], allowed) + more(q)
         pack = None
         if not bad:
             try:
@@ -216,7 +216,9 @@ def write(task, prompt, schema, build, facts, allowed, names=False, more=lambda 
             except stage.Bad as e:
                 bad = [str(e)]
         if not bad:
-            bad = fact_check(task, q['lines'], facts)
+            bad = fact_check(task, q['lines'], facts, but)
+        if not bad and not polish:
+            return pack, q
         if not bad:
             return first_line(task, prompt, answer, pack, q, build, facts, allowed, names, more)
         tries.append(bad)
@@ -268,21 +270,34 @@ NOT KNOWN, so do not say it: {'; '.join(unsure) or 'nothing listed'}
 First decide which single idea this goal teaches best. Then place the move, then write it."""
 
 
-FIND = obj(goal=obj(minute=TEXT, scorer=TEXT), facts=arr(obj(text=TEXT, sources=arr(WHOLE, 1, 5)), 3, 14), sources=arr(obj(url=TEXT, site=TEXT, quote=TEXT), 2, 7), back_line_home=maybe(WHOLE), back_line_away=maybe(WHOLE), unsure=arr(TEXT, 0, 8), lesson=TEXT)
+FIND = obj(goal=obj(minute=TEXT, scorer=TEXT), idea=maybe(WHOLE), facts=arr(obj(text=TEXT, sources=arr(WHOLE, 1, 5)), 3, 14), sources=arr(obj(url=TEXT, site=TEXT, quote=TEXT), 2, 7), back_line_home=maybe(WHOLE), back_line_away=maybe(WHOLE), unsure=arr(TEXT, 0, 8), lesson=TEXT)
 
 
-def find_prompt(match, goals):
+def hints(leads):
+    """What the analysts talk about, for the research. Ideas are free for everybody; sentences, pictures and the order of a story are not."""
+    if not leads:
+        return ''
+    rows = '\n'.join(f'({i}) {q["idea"]} [' + '; '.join(f'{x["name"]}: "{x["title"][:110]}" {x["url"]}' for x in q['items'][:5]) + ']' for i, q in enumerate(leads))
+    return f"""
+WHAT ANALYSTS TALK ABOUT (ideas, not facts: we know only titles and short texts of these videos and articles)
+{rows}
+Choose the goal that shows one of these ideas best, if the reports really describe it, and put the number of the idea in `idea`. Otherwise choose the best goal and put null.
+Open the articles among these links first; they may count as pages. Never take over their sentences, comparisons or the way they build the story.
+"""
+
+
+def find_prompt(match, goals, leads=(), rich=False):
     row = '\n'.join(f"- minute {g['minute']}: {g['full']} for {match['home'] if g['team'] == 1 else match['away']} ({match['home']} {g['after']} {match['away']})" for g in goals)
     return f"""Research ONE goal for a short football video that teaches young players something.
 
 THE MATCH: {match['home']} {match['score']} {match['away']}, {match['cup']}, played on {match['day']}. Be careful: the same teams played before; use only pages about this match.
 GOALS TO CHOOSE FROM (this list is certain):
 {row}
-
+{hints(leads)}
 Search the web. Read match reports, minute by minute texts, club reports and analysis pages. Choose the goal whose build-up the pages describe best and that shows the clearest idea: a run, a pass, a space, a mistake.
 Return:
-- goal: minute and scorer exactly as in the list above.
-- facts: 4 to 12 short facts in your own words, in the order of play: who, what, where on the pitch, how (chipped, first time, headed back...). Give every detail the pages have about places and movement. `sources` = the numbers (0, 1, 2...) of the pages that say it. Only what the pages say. If two pages disagree, leave the point out and name it in `unsure`.
+- goal: minute and scorer exactly as in the list above. idea: the number of the analysts' idea that this goal shows, or null.
+- facts: {'8 to 14 short facts, enough to talk about this goal for a minute: the situation before it (score, systems, changes), how the attack began and who lost or won the ball, every action, what each defender near it did, and what a manager, player or analyst said about it, with his name. They are' if rich else '4 to 12 short facts'} in your own words, in the order of play: who, what, where on the pitch, how (chipped, first time, headed back...). Give every detail the pages have about places and movement. `sources` = the numbers (0, 1, 2...) of the pages that say it. Only what the pages say. If two pages disagree, leave the point out and name it in `unsure`.
 - sources: 3 to 6 pages from different websites, with the exact https address, and `quote`: 8 to 25 words in a row, copied exactly from the page, about this goal. Our program opens every page and looks for these words. Pages that do not contain them are thrown away, and facts that only they support too. Prefer pages that open without a login.
 - back_line_home, back_line_away: 3 or 4 defenders when the goal fell, or null.
 - unsure: what the pages do not say, for example who marked the scorer.
