@@ -113,6 +113,7 @@ class Auto(unittest.TestCase):
         self.assertEqual(p['score'], dict(minute="49'", before='Arsenal 2–1 Man United', after='Arsenal 3–1 Man United'))
         self.assertEqual({q['name']: q['n'] for q in p['scene']['players'] if q['name']}, {'Guimarães': '39', 'White': '4', 'Havertz': '29'})
         self.assertIn('approximate', p['credit'])
+        self.assertEqual(p['sounds'], {'Guimarães': 'ɡˌɪməɹˈaɪʃ', 'Havertz': 'hˈɑːvɜːts'})
         self.assertEqual(stage.audit(p), [])
         self.assertEqual([t for t, _, w in self.asked if w], ['research 1'])                               # only the research may use the web
         worker.check_pack(p)

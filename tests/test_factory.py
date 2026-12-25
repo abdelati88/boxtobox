@@ -223,6 +223,17 @@ class Talk(unittest.TestCase):
         for text, *_ in q:
             self.assertNotRegex(text, r'\d')         # numbers are written the way they are said
 
+    def test_the_voice_knows_the_names(self):
+        read = lambda text, lang: text.replace("Bob's", 'bˈɑːbz').replace('Bob', 'bˈɑːb').replace('Meg', 'mˈɛɡ')       # pretend that this is eSpeak
+        speaker = type('T', (), dict(phonemize=lambda s, text, lang: read(text, lang)))()
+        pack = dict(lines=[dict(text="Guimarães, then Ødegaard's pass to Smith.")], sounds={'Smith': 'x', 'Guimarães': 'wrong'})
+        known = voice.names(pack)
+        self.assertEqual(known, {'guimaraes': voice.SAID['guimaraes'], 'odegaard': voice.SAID['odegaard'], 'smith': 'x'})     # our own list is stronger
+        del known['smith']
+        self.assertEqual(voice.sounds(speaker, "Gimaraesh, then Erdegard's pass to Smith.", pack['lines'][0]['text'], known), "ɡˌɪməɹˈaɪʃ, then ˈɜːdəɡˌɑːɹd's pass to Smith.")
+        speaker.phonemize = lambda text, lang: 'something else'
+        self.assertEqual(voice.sounds(speaker, 'Gimaraesh', 'Guimarães', known), 'something else')
+
     def test_missing_line(self):
         first = self.ids[0]
         self.ev('sent', id=first), self.ev('video', file_id='a')
