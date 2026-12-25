@@ -27,7 +27,7 @@
 | Drawing a goal from a description | `tools/auto/rebuild.py`, with the usual places of real teams in `shape.json` |
 | Camera, timing and labels for a script | `tools/auto/stage.py` |
 | Plays from open data | `library/` (measured goals), `tools/plays/week1.py` and `week2.py` (written by hand), preview with `tools/plays/preview.py` |
-| How is it doing right now | http://localhost:8799/status on the Mac, and http://localhost:8799/status/<episode id> for one episode with its build log |
+| How is it doing right now | http://localhost:8799/status on the Mac, and http://localhost:8799/status/<episode id> for one episode with its build log (add `/look` for a sheet of pictures; the first call starts drawing it) |
 
 ## Tests
 
