@@ -127,7 +127,7 @@ def handler(factory):
             with factory.lock:
                 j, w = factory.current(), factory.week_state()
                 parts = {p['id']: p for p in w['parts']} if w and w['status'] in weekly.WAITING else {}
-                rest = dict(week=w, short=dict(title=factory.packs[j['id']]['title'], status=j['status']) if j else None)
+                rest = dict(week=w, short=dict(title=factory.packs[j['id']]['title'], status=j['status'], seconds=weekly.talk(factory.packs[j['id']])) if j else None)
                 if want in parts:
                     j = factory.job(want)
                 elif want != 'short' and parts and (not j or j['status'] not in ('sent', 'retake')):
