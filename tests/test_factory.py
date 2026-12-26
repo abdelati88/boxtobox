@@ -270,7 +270,7 @@ class Talk(unittest.TestCase):
         first, works = self.ids[0], self.line.video
         self.ev('sent', id=first), self.ev('video', file_id='a')
 
-        def down(*a):
+        def down(*a, **q):
             raise OSError('no internet')
         self.line.video = down
         with self.assertRaises(OSError):
