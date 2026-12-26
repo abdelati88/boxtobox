@@ -138,7 +138,7 @@ function menu() {
   const w = ep.week && ['sent', 'review'].includes(ep.week.status) ? ep.week : null;
   $('top').hidden = !w; if (!w) return;
   $('tabShort').className = ep.part ? '' : 'on'; $('tabWeek').className = ep.part ? 'on' : '';
-  $('tabShort').textContent = 'حلقة النهارده (نص دقيقة)'; $('tabWeek').textContent = `الفيديو الطويل (${whole(w)}، اتسجّل ${w.parts.length - left().length} من ${w.parts.length})`;
+  $('tabShort').textContent = `حلقة النهارده${ep.short ? ` (${ep.short.seconds} ثانية)` : ''}`; $('tabWeek').textContent = `الفيديو الطويل (${whole(w)}، اتسجّل ${w.parts.length - left().length} من ${w.parts.length})`;
   $('tabShort').onclick = () => choose('short'); $('tabWeek').onclick = () => choose((left()[0] ?? w.parts[0]).id);
   $('parts').hidden = !ep.part;
   $('parts').replaceChildren(...w.parts.map((p) => { const li = document.createElement('li'); li.append(Object.assign(document.createElement('button'), {textContent: `${SIGN[p.status] ?? ''} ${p.name}`, className: `${p.status} ${p.id === ep.id ? 'on' : ''}`, onclick: () => choose(p.id)})); li.firstChild.append(Object.assign(document.createElement('bdi'), {textContent: `${Math.floor(p.seconds / 60)}:${String(p.seconds % 60).padStart(2, '0')}`})); return li; }));
@@ -156,7 +156,7 @@ async function load() {
   $('title').textContent = ep.title; $('title').style.direction = ep.part ? 'rtl' : 'ltr'; $('title').style.textAlign = ep.part ? 'right' : 'left';
   $('lookAt').hidden = !ep.part?.look; if (ep.part?.look) $('lookAt').firstElementChild.href = ep.part.look;
   const words = ep.lines.reduce((n, l) => n + l.text.split(' ').length, 0);
-  $('howmuch').textContent = ep.redo ? (ep.part ? 'الجزء ده متسجّل. لو عايز تغيّر سطر، سجّله وعدّي الباقي بالمسافة من غير كلام.' : 'سجّل السطر اللي عايز تغيّره، وعدّي الباقي بالمسافة من غير كلام.') : `${ep.lines.length === 1 ? 'سطر واحد' : ep.lines.length === 2 ? 'سطرين' : ep.lines.length + (ep.lines.length > 10 ? ' سطر' : ' سطور')}، حوالي ${Math.max(5, Math.round(words / 2.3 / 5) * 5)} ثانية كلام.${ep.part ? ` ده جزء واحد من ${ep.week.parts.length}، والفيديو كله حوالي ${whole(ep.week)}.` : ''}`;
+  $('howmuch').textContent = ep.redo ? (ep.part ? 'الجزء ده متسجّل. لو عايز تغيّر سطر، سجّله وعدّي الباقي بالمسافة من غير كلام.' : 'سجّل السطر اللي عايز تغيّره، وعدّي الباقي بالمسافة من غير كلام.') : `${ep.lines.length === 1 ? 'سطر واحد' : ep.lines.length === 2 ? 'سطرين' : ep.lines.length + (ep.lines.length > 10 ? ' سطر' : ' سطور')}، حوالي ${Math.max(5, Math.round(words / 2.3 / 5) * 5)} ثانية كلام.${ep.part ? ` ده جزء واحد من ${ep.week.parts.length}، والفيديو كله حوالي ${whole(ep.week)}. اقرا السطور المرقّمة بس.` : ' اقرا السطور المرقّمة بس. العنوان ده اسم الفيديو على يوتيوب، وبيتحط لوحده.'}`;
   $('all').replaceChildren(...ep.lines.map((l) => {
     const li = Object.assign(document.createElement('li'), {value: l.n, textContent: l.text});
     const b = Object.assign(document.createElement('button'), {className: 'hear', textContent: '🔊', title: 'اسمع السطر', hidden: true, onclick: () => hear(l.n, b)});

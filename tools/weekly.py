@@ -22,6 +22,11 @@ TRIES = 4                                            # how often the Mac tries t
 WAITING = ('sent', 'review')                         # he may still record parts
 
 
+def talk(pack):
+    """How many seconds he talks, for the recording page."""
+    return max(5, round(sum(len(x['text'].split()) for x in pack['lines']) / 2.3 / 5) * 5)
+
+
 class Weekly:
     # ---- which video, which part
     def week(self):
@@ -46,8 +51,7 @@ class Weekly:
             return None
         pack = self.packs[j['id']]
         look = {f'{pack["id"]}-{k}': x['url'] for k, x in enumerate(pack['looks'], 2)}
-        long = lambda p: max(5, round(sum(len(x['text'].split()) for x in self.packs[p['id']]['lines']) / 2.3 / 5) * 5)        # seconds of talking, like tools/recorder.html
-        return dict(id=j['id'], title=pack['title'], status=j['status'], parts=[dict(id=p['id'], name=n, status=p['status'], seconds=long(p), look=look.get(p['id'])) for p, n in zip(self.parts(j), pack['names'])])
+        return dict(id=j['id'], title=pack['title'], status=j['status'], parts=[dict(id=p['id'], name=n, status=p['status'], seconds=talk(self.packs[p['id']]), look=look.get(p['id'])) for p, n in zip(self.parts(j), pack['names'])])
 
     # ---- a new video
     def week_due(self, now=None):
