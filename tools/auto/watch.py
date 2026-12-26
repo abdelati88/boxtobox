@@ -13,6 +13,7 @@ import json
 import os
 import re
 import sys
+import time
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
@@ -29,6 +30,7 @@ KEY = os.path.join(os.path.expanduser(os.environ.get('B2B_CONFIG', '~/.config/bo
 DAYS, EACH = 10, 8                                   # how long an item stays, and how many of one source the AI gets
 AGAIN = 3 * 3600                                     # seconds between two rounds
 THINK = 9 * 3600                                     # and between two times that the AI sorts the items
+WAIT = (6, 30)                                       # seconds before the ones that did not answer are asked again: YouTube refuses some of many questions at once
 X_POSTS = 40                                         # posts of X in one day at most: the owner pays half a cent for each
 KINDS = dict(youtube='يوتيوب', site='موقع', bluesky='Bluesky', x='تويتر')
 
@@ -196,6 +198,13 @@ def refresh(force=False):
             return s, [], f'{type(e).__name__}: {str(e)[:120]}'
     with concurrent.futures.ThreadPoolExecutor(6) as pool:
         done = list(pool.map(one, todo))
+    for pause in WAIT:
+        lost = [i for i, (_, _, bad) in enumerate(done) if bad]
+        if lost:
+            time.sleep(pause)
+            with concurrent.futures.ThreadPoolExecutor(2) as pool:
+                for i, again in zip(lost, pool.map(one, [todo[i] for i in lost])):
+                    done[i] = again
     said = {ident(s): dict(name=s['name'], kind=s['kind'], items=len(x), problem=bad) for s, x, bad in done}
     fresh = [x for _, xs, _ in done for x in xs]
     today = now().date().isoformat()
