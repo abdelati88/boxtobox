@@ -48,10 +48,12 @@ class Line:
         assert sum(map(len, buttons)) in (0, 2)
         return self.ask('send', dict(text=text, buttons=[[dict(text=t, data=d) for t, d in row] for row in buttons]))
 
-    def video(self, path, caption, buttons):
-        """curl streams the file, so a 40 MB video does not sit in memory. The key goes in through stdin, not the command line."""
+    def video(self, path, caption, buttons, wide=False):
+        """curl streams the file, so a 40 MB video does not sit in memory. The key goes in through stdin, not the command line.
+        buttons: one row with one and one with two, because the n8n node has fixed places for them. Telegram believes the size that it is told."""
+        assert [len(r) for r in buttons] == [1, 2]
         rows = json.dumps([[dict(text=t, data=d) for t, d in row] for row in buttons], ensure_ascii=False)
-        self.upload('video', f'video=@{path};type=video/mp4', caption=caption, buttons=rows)
+        self.upload('video', f'video=@{path};type=video/mp4', caption=caption, buttons=rows, width=1920 if wide else 1080, height=1080 if wide else 1920)
 
     def voice(self, path, caption, title):
         self.upload('voice', f'audio=@{path};type=audio/mp4;filename="script.m4a"', caption=caption, text=title)
