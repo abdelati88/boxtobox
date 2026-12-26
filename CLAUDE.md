@@ -14,6 +14,7 @@
 12. **Checks may never start the real writer.** `tests/test_factory.py` also runs on his Mac before every update, with internet and with his AI tools. Everything that would search, write or publish is pretend there. A check must pass on any day of the week and with any set of episodes, or the update is taken back.
 13. **Two folders on his Mac.** `~/box-to-box` is the live factory: read it, never edit, commit or pull there (after an edit the button refuses, after a commit no update is offered any more). Work in a second copy, `~/box-to-box-dev`. There is one engine: never start `tools/worker.py`, `tools/pair.py` or `install.sh` in the second copy, because two engines would take each other's messages.
 14. **Never open http://localhost:8799/ for a check.** That page switches on his camera. Ask `/status` with curl.
+15. **Real photos, never match footage.** `tools/photos.py` alone decides who gets one, without the AI: players through the link in their club's squad list, managers from the club's article, the main picture of that article, only from Wikimedia Commons and only CC0, public domain, CC BY or CC BY-SA. The wrong man is worse than no photo: when anything is unclear, big words stand there. A missing photo never stops an episode. Photos stay in `jobs/`, and the text under the video names photographer, licence and link, and says "cropped".
 
 ## What the owner asked for
 
@@ -32,6 +33,7 @@
 | What an episode is (script, positions, what to show) | `episodes/*.json` |
 | Recording to finished video | `tools/make_episode.py` → `listen.py` (finds the lines), `face.py` (lips, face clip), `timeline.py` (fits his words to the music), `sound.py`, `direct.py` (tells the board what to draw), `render.mjs` |
 | The drawing | `src/Board.tsx` |
+| Real photos: the big one of the first two seconds, the small ones when he says a name, or big words | `tools/photos.py`, kept in `jobs/photos/`. Who is seen on the board gets the photo at his name sign (and a sign, a ring and light when the script has none), everybody else near the words; the writer stores who is meant in `cast` |
 | The engine on the Mac, the recording page | `tools/worker.py`, `tools/page.py`, `tools/recorder.html` |
 | What the bot says | `tools/bot.py` |
 | The voice that shows him the tone of a script | `tools/voice.py` (own process, files in `jobs/voice/`); it goes to Telegram once per script and to the recording page |

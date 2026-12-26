@@ -66,7 +66,7 @@ def head(entry, story):
     return dict(id=f'play-{story["slug"]}', kind='play', title=story['title'], why=story['why'],
                 description=f'{story["lesson"]}\n\n{i["home"]} vs {i["away"]}, {i["date"]}. Positions come from real tracking data.\n{CREDIT} (MIT).',
                 hashtags=['#football', '#soccer', '#tactics', *story.get('hashtags', [])[:2], '#shorts'], kits=dict(att=att, **{'def': de}, gkAtt=KEEPER2, gkDef=KEEPER),
-                score=dict(minute=s['minute'], before=row(a, b), after=row(a + 1, b)), credit=CREDIT, source=entry['id'])
+                score=dict(minute=s['minute'], before=row(a, b), after=row(a + 1, b)), credit=CREDIT, big=story['slug'].replace('-', ' '), source=entry['id'])
 
 
 def episode(entry, story):

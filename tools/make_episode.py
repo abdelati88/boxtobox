@@ -15,9 +15,9 @@ import numpy as np
 import soundfile as sf
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import direct
 import face
 import listen
+import photos
 import sound
 import timeline
 from common import FPS, ROOT, SR, Stop, load, run, save
@@ -84,7 +84,8 @@ def make(episode, job, videos, others=(), log=print):
     good, total = face.on_time(os.path.join(job, 'face.mp4'), shut) if shut else (0, 0)
     picture['lips_on_time'] = f'{good}/{total}'
     name = os.path.basename(os.path.abspath(job))
-    props, play = direct.props(pack, tl, face=f'job-{name}/face.mp4')
+    props, play, seen = photos.picture(pack, tl, job, episode, face=f'job-{name}/face.mp4')
+    save(os.path.join(job, 'photos.json'), seen)     # who took the photos: the text under the video needs it
     save(os.path.join(job, 'props.json'), props, compact=True)
     log(f'drawing planned ({time.time() - t0:.0f} s): {picture} {play}')
     run('node', os.path.join(ROOT, 'tools', 'render.mjs'), job)
@@ -101,7 +102,7 @@ def make(episode, job, videos, others=(), log=print):
     if size > 49 and not wide:
         notes.append('large')
     return dict(status='ready' if qa['ok'] else 'problem', message=None if qa['ok'] else 'الفيديو طلع بس الفحص الأخير وقفه: ' + '، '.join(qa['failed']), video=out, seconds=round(tl['dur'], 1), megabytes=round(size, 1),
-                unclear=[i + 1 for i in unclear], notes=notes, sync=sync, levels=levels, music=order, picture=picture, play=play, qa=qa, took=round(time.time() - t0))
+                unclear=[i + 1 for i in unclear], notes=notes, photos=seen, sync=sync, levels=levels, music=order, picture=picture, play=play, qa=qa, took=round(time.time() - t0))
 
 
 def run_qa(video, dur, aspect='9:16'):

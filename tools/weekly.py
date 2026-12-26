@@ -248,9 +248,14 @@ class Weekly:
             if j.get('stuck', 0) >= 2:
                 self.line.say('⚠️ الأجزاء كلها سليمة بس وقفت وأنا بجمّعها. قول لـ Claude: "الفيديو الطويل وقف في التجميع".')
             return True
-        save(out + '.upload.json', bot.package(pack, r['chapters']))
+        save(out + '.upload.json', bot.package(pack, r['chapters'], self.photo_credits(j)))
         self.hand_in(self.move(pack['id'], 'built', rev=rev, stuck=0, caption=bot.week_review(pack, r, self.weak_spots(j))))
         return True
+
+    def photo_credits(self, j):
+        """Who took the photos in all the parts. A part from before there were photos has none."""
+        files = [os.path.join(self.home, p['id'], 'photos.json') for p in self.parts(j)]
+        return [x for f in files if os.path.exists(f) for x in load(f)]
 
     def weak_spots(self, j):
         """Lines that were hard to understand, and parts whose lips may be late, so he knows where to look."""

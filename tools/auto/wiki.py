@@ -1,6 +1,7 @@
 """Results, scorers, minutes and shirt numbers from Wikipedia's official API (free to use, facts only). The AI never decides who scored: this does."""
 import datetime
 import json
+import os
 import re
 import unicodedata
 import urllib.parse
@@ -173,15 +174,29 @@ def tellable(m):
 
 
 def squad(article):
-    """[(number, position, full name, shown name)] from the club's article."""
+    """[(number, position, full name, shown name, article)] from the club's article. The last one is the whole link, "Gavi (footballer)", or '' without a link."""
     out = []
     for text in texts([article]).values():
         for m in re.finditer(r'\{\{\s*f(?:s2?|ootball squad2?) player\s*\|', text, re.I):
             f = fields(braces(text, m.start()))
             a, shown = link(f.get('name', ''))
             if re.fullmatch(r'\d{1,2}', f.get('no', '')) and shown:
-                out.append((f['no'], f.get('pos', ''), re.sub(r'\s*\(.*\)$', '', a or shown), shown))
+                out.append((f['no'], f.get('pos', ''), re.sub(r'\s*\(.*\)$', '', a or shown), shown, a or ''))
     return out
+
+
+def manager_in(text):
+    """(article, shown name) of the manager in the text of a club's article, or None when there is nobody or more than one."""
+    box = re.search(r'\{\{\s*infobox (football|soccer) club', text, re.I)
+    value = re.sub(r'<ref[^>]*/>|<ref.*?</ref>|<!--.*?-->', '', fields(braces(text, box.start())).get('manager', '') if box else '', flags=re.S)
+    return link(value) if value.count('[[') == 1 else None
+
+
+def manager(article):
+    """Who manages this club today. Never ask the AI for this: it remembers the one before."""
+    if os.environ.get('B2B_CHECK'):
+        raise OSError('no internet in a check')
+    return next((manager_in(t) for t in texts([article]).values()), None)
 
 
 def number(people, name):

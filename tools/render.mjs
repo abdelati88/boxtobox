@@ -20,10 +20,12 @@ if (!fs.existsSync(stamp) || fs.readFileSync(stamp, 'utf8') !== now) {
   fs.writeFileSync(stamp, now);
 }
 const inputProps = JSON.parse(fs.readFileSync(path.join(job, 'props.json'), 'utf8'));
-if (inputProps.face) {
-  const to = path.join(out, 'public', inputProps.face);
+// His face and the photos are private or borrowed, so they are here only while the picture is drawn.
+const mine = path.join(out, 'public', `job-${path.basename(job)}`), bring = (inputProps.photos ?? []).map((f) => [f, path.join(mine, f)]);
+if (inputProps.face) bring.push([path.basename(inputProps.face), path.join(out, 'public', inputProps.face)]);
+for (const [from, to] of bring) {
   fs.mkdirSync(path.dirname(to), {recursive: true});
-  fs.copyFileSync(path.join(job, path.basename(inputProps.face)), to);
+  fs.copyFileSync(path.join(job, path.basename(from)), to);
 }
 // Always the official headless shell: a normal desktop Chrome drops frames into the video.
 const own = process.env.B2B_BROWSER;
@@ -56,5 +58,5 @@ if (stills) {
   }
 }
 await puppeteerInstance.close({silent: true}).catch(() => {});
-if (inputProps.face) fs.rmSync(path.dirname(path.join(out, 'public', inputProps.face)), {recursive: true, force: true});
+for (const [, to] of bring) fs.rmSync(path.dirname(to), {recursive: true, force: true});
 process.exit(0);

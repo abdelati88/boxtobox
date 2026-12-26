@@ -10,13 +10,13 @@ export type Kit = {shirt: string; sleeve: string; shorts: string; sock: string; 
 type Pl = {id: string; n: string; name: string; team: 'att' | 'def'; gk?: boolean; p: number[][]; d: number[]};
 type Wd = {text: string; start: number; end: number; scene: number};
 // from/to are video seconds. m0/m1 are match seconds.
-export type Show = {k: 'ring' | 'label' | 'pill' | 'link' | 'space' | 'run' | 'ball' | 'arrow' | 'pull' | 'meter' | 'speed' | 'big' | 'focus' | 'card' | 'list' | 'poster' | 'me'; from: number; to: number; who?: string; ids?: string[]; a?: string; b?: string; sub?: string; items?: {text: string; at: number}[];
-  text?: string; tone?: Tone; size?: number; dx?: number; dy?: number; below?: boolean; solid?: boolean; r?: number; m0?: number; m1?: number; dash?: boolean; width?: number; frac?: number; dim?: number; grow?: number; unit?: string};
+export type Show = {k: 'ring' | 'label' | 'pill' | 'link' | 'space' | 'run' | 'ball' | 'arrow' | 'pull' | 'meter' | 'speed' | 'big' | 'focus' | 'card' | 'list' | 'poster' | 'me' | 'hero' | 'words' | 'man'; from: number; to: number; who?: string; ids?: string[]; a?: string; b?: string; sub?: string; items?: {text: string; at: number}[];
+  text?: string; tone?: Tone; size?: number; dx?: number; dy?: number; below?: boolean; solid?: boolean; r?: number; m0?: number; m1?: number; dash?: boolean; width?: number; frac?: number; dim?: number; grow?: number; unit?: string; photo?: string; pics?: {src: string; from: number; to: number; side: 'left' | 'right'}[]};
 // One move: who is where, the shirts, the goal. A Short has one of them, the long video cuts between several.
 type Move = {scene: {t0: number; fps: number; players: Pl[]; ball: number[][]}; kits: {att: Kit; def: Kit; gkAtt: Kit; gkDef: Kit}; acts: {k: 'kick' | 'head'; who: string; m: number}[]; goalAt: number; goalM: number; score: {minute: string; before: string; after: string} | null};
 export type BoardProps = {
   frames: number; dur: number; bpm: number; drop: number | null; goal: boolean; words: Wd[]; face: string | null; audio: string | null; wide: boolean; tag: string | null;
-  sets: Move[]; set: number[] | null; match: number[]; cam: number[][]; cuts: number[]; show: Show[]; credit: string; cta: {text: string; from: number} | null; thumb?: string[];
+  sets: Move[]; set: number[] | null; match: number[]; cam: number[][]; cuts: number[]; show: Show[]; credit: string; cta: {text: string; from: number} | null; thumb?: string[]; photos?: string[];
 };
 // Where things stand in the two pictures we make: the Short, and the long video. tools/direct.py knows the same numbers.
 const TALL = {w: 1080, h: 1920, cx: 540, cy: 1130, px: [34, 1046], py: [660, 1340], low: 66, cap: {top: 518, big: 62, small: 52, most: 4, long: 27}, face: {x: 540, y: 300, r: 200}};
@@ -106,8 +106,10 @@ const Player: React.FC<{P: Proj; u: number; w: number; phase: number; speed: num
   );
 };
 
-const Pill: React.FC<{x: number; y: number; text: string; tone?: Tone; size?: number; k?: number; o?: number}> = ({x, y, text, tone = 'peach', size = 38, k = 1, o = 1}) => {
-  const L = React.useContext(Lay), w = text.length * size * 0.55 + size * 1.1, h = size * 1.5, px = clamp(x, w / 2 + L.px[0], L.px[1] - w / 2), py = clamp(y, L.py[0], L.py[1]);
+// Where a sign really stands: it never leaves the picture. tools/photos.py box_of() has the same sums.
+const pillBox = (L: typeof TALL, x: number, y: number, text: string, size: number, room = [0, 0]) => { const w = text.length * size * 0.55 + size * 1.1; return {w, h: size * 1.5, px: clamp(x, w / 2 + L.px[0] + room[0], L.px[1] - w / 2 - room[1]), py: clamp(y, L.py[0], L.py[1])}; };
+const Pill: React.FC<{x: number; y: number; text: string; tone?: Tone; size?: number; k?: number; o?: number; room?: number[]}> = ({x, y, text, tone = 'peach', size = 38, k = 1, o = 1, room}) => {
+  const L = React.useContext(Lay), {w, h, px, py} = pillBox(L, x, y, text, size, room);
   return <g transform={`translate(${px.toFixed(1)},${py.toFixed(1)}) scale(${k})`} opacity={o}><rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h * 0.32} fill={TONE[tone].bg} /><text x={0} y={size * 0.34} textAnchor="middle" fontFamily="Cairo" fontWeight={800} fontSize={size} fill={TONE[tone].fg}>{text}</text></g>;
 };
 const Arrow: React.FC<{pts: P2[]; k: number; color: string; width?: number; dash?: string}> = ({pts, k, color, width = 13, dash}) => {
@@ -147,8 +149,10 @@ const Thumb: React.FC<{rows: string[]; face: string | null}> = ({rows, face}) =>
     {face ? <div style={{position: 'absolute', right: 30, bottom: 30, width: 720, height: 720, borderRadius: '50%', overflow: 'hidden', border: `18px solid ${C.peach}`}}><Img src={staticFile(face)} style={{width: '100%', height: '100%', objectFit: 'cover'}} /></div> : null}
   </AbsoluteFill>
 );
-const Card: React.FC<{s: Show; t: number}> = ({s, t}) => {
+const Card: React.FC<{s: Show; t: number; photo?: boolean}> = ({s, t, photo}) => {
   const o = win(t, s.from, s.to, 0.01, 0.3), k = back(ramp(t, s.from, 0.4));
+  if (photo) return <AbsoluteFill style={{background: '#0c1220d9', opacity: o}}><div style={{position: 'absolute', left: 90, top: 40, width: 900}}>
+    <div style={{fontWeight: 900, fontSize: 330, lineHeight: 1.05, color: C.peach}}>{s.a}</div><div style={{fontWeight: 900, fontSize: 96, lineHeight: 1.1, color: C.paper}}>{s.text}</div><div style={{fontWeight: 700, fontSize: 44, lineHeight: 1.5, color: C.muted}}>{s.sub}</div></div></AbsoluteFill>;
   return <AbsoluteFill style={{background: '#0c1220d9', opacity: o, justifyContent: 'center', alignItems: 'center', flexDirection: 'row', gap: 60}}>
     <div style={{fontWeight: 900, fontSize: 430, lineHeight: 1, color: C.peach, transform: `scale(${k})`}}>{s.a}</div>
     <div style={{transform: `translateX(${(1 - eo(ramp(t, s.from + 0.1, 0.4))) * 60}px)`, opacity: ramp(t, s.from + 0.1, 0.25)}}><div style={{fontWeight: 900, fontSize: 104, lineHeight: 1.1, color: C.paper}}>{s.text}</div><div style={{fontWeight: 700, fontSize: 46, lineHeight: 1.5, color: C.muted}}>{s.sub}</div></div>
@@ -164,6 +168,31 @@ const Poster: React.FC<{s: Show; t: number}> = ({s, t}) => (
     {s.text!.split('|').map((x, i) => <div key={i} style={{fontWeight: 900, fontSize: x.length > 18 ? 88 : 112, lineHeight: 1.12, color: i % 2 ? C.peach : C.paper, transform: `translateX(${(1 - eo(ramp(t, s.from + 0.12 * i, 0.4))) * 80}px)`}}>{x}</div>)}
   </div>
 );
+
+// ---- real photos (tools/photos.py): a big one at the start, a small round one when he says a name. Without a photo big words stand there.
+const Hero: React.FC<{s: Show; t: number; wide: boolean}> = ({s, t, wide}) => {
+  const o = 1 - ramp(t, s.to - 0.25, 0.25), side = wide ? 790 : 850, long = Math.max(8, s.text!.length);
+  return <div style={{position: 'absolute', left: wide ? 1050 : 115, top: wide ? 70 : 640, width: side, height: side, opacity: o, transform: `scale(${1.03 - 0.015 * clamp(t / s.to)})`}}>
+    <div style={{position: 'absolute', inset: 0, borderRadius: 48, overflow: 'hidden', border: `10px solid ${C.paper}`, boxShadow: '0 24px 90px #000000aa'}}><Img src={staticFile(s.photo!)} style={{width: '100%', height: '100%', objectFit: 'cover', display: 'block'}} /></div>
+    <div style={{position: 'absolute', left: -40, right: -40, bottom: s.sub ? -70 : -44, display: 'flex', flexDirection: 'column', alignItems: 'center'}}>
+      <div style={{background: C.peach, color: C.bg, borderRadius: 24, padding: '0 38px 8px', fontWeight: 900, fontSize: Math.min(104, 1500 / long), lineHeight: 1.3, whiteSpace: 'nowrap'}}>{s.text}</div>
+      {s.sub ? <div style={{background: C.ink, color: C.paper, borderRadius: 18, padding: '0 30px 6px', marginTop: 8, fontWeight: 800, fontSize: 50, lineHeight: 1.35, whiteSpace: 'nowrap'}}>{s.sub}</div> : null}
+    </div>
+  </div>;
+};
+const Words: React.FC<{s: Show; t: number; wide: boolean}> = ({s, t, wide}) => {
+  const rows = s.text!.split('|');
+  return <div style={{position: 'absolute', left: 0, right: 0, top: wide ? 200 : 650, display: 'flex', flexDirection: 'column', alignItems: 'center', opacity: 1 - ramp(t, s.to - 0.25, 0.25), transform: `scale(${1 + 0.03 * clamp(t / s.to)})`}}>
+    {rows.map((x, i) => <div key={i} style={{fontWeight: 900, fontSize: Math.min(250, 1560 / Math.max(4, x.length)), lineHeight: 1.08, color: i % 2 ? C.peach : C.paper, textShadow: '0 6px 0 #0c1220, 0 0 60px #0c1220, 0 0 24px #0c1220', whiteSpace: 'nowrap'}}>{x}</div>)}
+  </div>;
+};
+const Round: React.FC<{src: string; x: number; y: number; r: number; k: number; o: number}> = ({src, x, y, r, k, o}) => (
+  <div style={{position: 'absolute', left: x - r, top: y - r, width: 2 * r, height: 2 * r, borderRadius: '50%', overflow: 'hidden', border: `5px solid ${C.paper}`, boxSizing: 'border-box', background: C.ink, transform: `scale(${k})`, opacity: o}}><Img src={staticFile(src)} style={{width: '100%', height: '100%', objectFit: 'cover', display: 'block'}} /></div>
+);
+const Man: React.FC<{s: Show; t: number; wide: boolean}> = ({s, t, wide}) => {
+  const half = s.text!.length * 10.5 + 22, x = Math.min(wide ? 1712 : 900, (wide ? 1920 : 1080) - 40 - half), y = wide ? 890 : 372, r = wide ? 88 : 92, k = back(ramp(t, s.from, 0.3)), o = 1 - ramp(t, s.to - 0.25, 0.25);
+  return <><Round src={s.photo!} x={x} y={y} r={r} k={k} o={o} /><div style={{position: 'absolute', left: x - 200, width: 400, top: y + r - 22, display: 'flex', justifyContent: 'center', opacity: o, transform: `scale(${k})`}}><div style={{background: C.peach, color: C.bg, borderRadius: 14, padding: '0 18px 3px', fontWeight: 800, fontSize: 36, lineHeight: 1.35, whiteSpace: 'nowrap'}}>{s.text}</div></div></>;
+};
 
 export const Board: React.FC<BoardProps> = (q) => {
   const L = q.wide ? WIDE : TALL, frame = useCurrentFrame(), t = frame / 30, now = q.sets[q.set ? q.set[Math.min(frame, q.set.length - 1)] : 0], S = now.scene, beat = 60 / q.bpm;
@@ -186,7 +215,10 @@ export const Board: React.FC<BoardProps> = (q) => {
   const dist = (s: Show) => { const p = who(s.who)!; return Math.max(0, at1(p.d, Math.min(m, s.m1 ?? 1e9)) - at1(p.d, s.m0 ?? 0)); };
   const talking = q.words.some((w) => t >= w.start && t < w.end + 0.06), net = q.wide ? (m >= now.goalM ? m - now.goalM : -1) : hit;     // in a replay the net moves again, without the flash
   const me = Math.max(0, ...of('me').map((s) => Math.min(s.from <= 0.02 ? 1 : eo(ramp(t, s.from, 0.45)), 1 - eo(ramp(t, s.to - 0.4, 0.4))))), mix = (a: number, z: number) => a + (z - a) * me, fx = mix(L.face.x, 460), fy = mix(L.face.y, 470), fr = mix(L.face.r, 330);
-  const picture = q.thumb !== undefined;
+  const picture = q.thumb !== undefined, hero = of('hero')[0], big_ = of('words')[0], cover = hero ?? big_;
+  // the round photo stands at the end of the name sign and moves with it. Near the edge the sign makes room, so the photo is never cut off
+  const R = q.wide ? 64 : 72, sign = (s: Show) => { const p = pos(s.who), room = [0, 0]; for (const x of s.pics ?? []) if (t >= x.from && t < x.to) room[x.side === 'left' ? 0 : 1] = (2 * R - 6) * Math.min(ramp(t, x.from, 0.12), 1 - ramp(t, x.to - 0.12, 0.12)); return {x: p.x + (s.dx ?? 0), y: s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0), text: s.text ?? who(s.who)!.name, size: s.size ?? 42, room}; };
+  const rounds = of('label').flatMap((s) => (s.pics ?? []).filter((x) => t >= x.from && t < x.to).map((x) => { const g = sign(s), z = pillBox(L, g.x, g.y, g.text, g.size, g.room); return {...x, r: R, x: x.side === 'left' ? z.px - z.w / 2 - R + 6 : z.px + z.w / 2 + R - 6, y: z.py}; }));
   const sum = now.score && (q.wide ? m >= now.goalM : hit >= 0) ? now.score.after : now.score?.before;
   return (
     <Lay.Provider value={L}><AbsoluteFill style={{background: C.bg, fontFamily: 'Cairo', overflow: 'hidden'}}>
@@ -217,7 +249,7 @@ export const Board: React.FC<BoardProps> = (q) => {
           <ellipse cx={bs.x} cy={bs.y} rx={br * 1.05} ry={br * 0.5} fill="#07130e" opacity={0.5} />
           {list.map(({p, u, w, phase, speed}) => <Player key={p.id} P={P} u={u} w={w} phase={phase} speed={speed} el={cam[3]} c={p.gk ? (p.team === 'att' ? now.kits.gkAtt : now.kits.gkDef) : now.kits[p.team]} n={p.n} dim={1 - D * (1 - clamp(hi(p.id)))} kick={act('kick', p.id)} jump={act('head', p.id) * 0.2} />)}
           <circle cx={bp.x} cy={bp.y} r={br} fill="#fffaf0" stroke={C.bg} strokeWidth={3.5} /><circle cx={bp.x} cy={bp.y} r={br * 0.36} fill={C.bg} />
-          {of('label').map((s, i) => { const p = pos(s.who); return <Pill key={i} x={p.x + (s.dx ?? 0)} y={s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0)} text={s.text ?? who(s.who)!.name} tone={s.tone ?? 'peach'} size={s.size ?? 42} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />; })}
+          {of('label').map((s, i) => <Pill key={i} {...sign(s)} tone={s.tone ?? 'peach'} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />)}
           {of('pill').map((s, i) => { const a = pos(s.a ?? s.who), c = s.b ? pos(s.b) : a; return <Pill key={i} x={(a.x + c.x) / 2 + (s.dx ?? 0)} y={(a.y + c.y) / 2 + (s.dy ?? 0)} text={s.text ?? ''} tone={s.tone ?? 'paper'} size={s.size ?? 62} k={pop(s)} o={out(s)} />; })}
         </g>
         <rect y={L.h - (q.wide ? 230 : 560)} width={L.w} height={q.wide ? 230 : 560} fill="url(#shade)" />
@@ -226,6 +258,7 @@ export const Board: React.FC<BoardProps> = (q) => {
         {of('speed').map((s, i) => { const p = who(s.who)!, v = ((at1(p.d, m + 0.25) - at1(p.d, m - 0.25)) / 0.5) * 3.6; return <g key={i} opacity={out(s)} transform="translate(0,72)"><Pill x={540} y={1340} text={`${v.toFixed(0)} km/h`} tone="ink" size={60} k={pop(s)} /></g>; })}
         {(q.wide ? [] : of('big')).map((s, i) => <g key={i} opacity={out(s)} transform={`translate(0,${L.low})`}><Pill x={L.cx} y={L.py[1]} text={s.text ?? ''} tone={s.tone ?? 'paper'} size={s.size ?? 56} k={pop(s)} /></g>)}
         <rect width={L.w} height={L.h} fill={C.paper} opacity={flash * (q.wide ? 0.4 : 0.55) + cut * (q.wide ? 0.16 : 0.35)} />
+        {cover ? <rect width={L.w} height={L.h} fill="#0c1220" opacity={(hero ? 0.66 : 0.3) * (1 - ramp(t, cover.to - 0.25, 0.25)) * (1 - me)} /> : null}
         {me > 0 ? <rect width={L.w} height={L.h} fill="#0c1220" opacity={0.74 * me} /> : null}
         {picture ? null : <circle cx={fx} cy={fy} r={fr + 15 + (talking ? 6 : 0.6) * Math.abs(Math.sin(t * 11))} fill="none" stroke={C.peach} strokeWidth={6} opacity={0.45} />}
       </svg>
@@ -233,11 +266,15 @@ export const Board: React.FC<BoardProps> = (q) => {
       {(q.wide ? of('big') : []).map((s, i) => <div key={i} style={{position: 'absolute', top: 30, width: L.w, display: 'flex', justifyContent: 'center', opacity: out(s), transform: `scale(${pop(s)})`}}><div style={{background: C.paper, color: C.bg, borderRadius: 18, padding: '2px 34px 8px', fontWeight: 900, fontSize: 60, lineHeight: 1.35}}>{s.text}</div></div>)}
       {of('list').map((s, i) => <List key={i} s={s} t={t} />)}
       {of('poster').map((s, i) => <Poster key={i} s={s} t={t} />)}
-      {of('card').map((s, i) => <Card key={i} s={s} t={t} />)}
+      {rounds.length ? <AbsoluteFill style={{transformOrigin: `${L.cx}px ${L.cy - 30}px`, transform: `scale(${pulse.toFixed(4)}) translate(${(shake * 16 * Math.sin(t * 90)).toFixed(1)}px,${(shake * 12 * Math.cos(t * 77)).toFixed(1)}px)`}}>{rounds.map((x, i) => <Round key={i} src={x.src} x={x.x} y={x.y} r={x.r} k={back(ramp(t, x.from, 0.3))} o={1 - ramp(t, x.to - 0.25, 0.25)} />)}</AbsoluteFill> : null}
+      {of('card').map((s, i) => <Card key={i} s={s} t={t} photo={!!hero} />)}
+      {hero ? <Hero s={hero} t={t} wide={q.wide} /> : null}
+      {big_ ? <Words s={big_} t={t} wide={q.wide} /> : null}
+      {of('man').map((s, i) => <Man key={i} s={s} t={t} wide={q.wide} />)}
       <Face src={q.face} x={fx} y={fy} r={fr} />
       <Captions t={t} words={q.words} />
-      {q.tag && <div style={{position: 'absolute', ...(q.wide ? {right: 48, top: 40} : {left: 60, top: 1500}), fontWeight: 800, fontSize: 34, color: C.bg, background: C.peach, borderRadius: 14, padding: '2px 20px 4px'}}>{q.tag}</div>}
-      {now.score && !of('poster').length && !of('card').length && <div style={{position: 'absolute', left: q.wide ? 48 : 60, top: q.wide ? 40 : 1500, display: 'flex', alignItems: 'center', gap: 16, fontWeight: 800, fontSize: 38, color: C.paper, background: '#0d1424ee', borderRadius: 16, padding: '4px 22px 4px 8px', transform: `scale(${hit >= 0 ? 1 + 0.18 * Math.exp(-hit * 5) : 1})`, transformOrigin: 'left center'}}><span style={{background: C.peach, color: C.bg, borderRadius: 11, padding: '0 14px'}}>{now.score.minute}</span><span>{sum}</span></div>}
+      {q.tag && !cover && <div style={{position: 'absolute', ...(q.wide ? {right: 48, top: 40} : {left: 60, top: 1500}), fontWeight: 800, fontSize: 34, color: C.bg, background: C.peach, borderRadius: 14, padding: '2px 20px 4px'}}>{q.tag}</div>}
+      {now.score && !cover && !of('poster').length && !of('card').length && <div style={{position: 'absolute', left: q.wide ? 48 : 60, top: q.wide ? 40 : 1500, display: 'flex', alignItems: 'center', gap: 16, fontWeight: 800, fontSize: 38, color: C.paper, background: '#0d1424ee', borderRadius: 16, padding: '4px 22px 4px 8px', transform: `scale(${hit >= 0 ? 1 + 0.18 * Math.exp(-hit * 5) : 1})`, transformOrigin: 'left center'}}><span style={{background: C.peach, color: C.bg, borderRadius: 11, padding: '0 14px'}}>{now.score.minute}</span><span>{sum}</span></div>}
       <div style={{position: 'absolute', ...(q.wide ? {right: 48, bottom: 26} : {left: 60, top: 1580}), fontWeight: 600, fontSize: q.wide ? 20 : 24, color: C.paper, background: '#0d1424cc', borderRadius: 10, padding: '0 14px'}}>{q.credit}</div>
       {q.cta && t > q.cta.from && <div style={{position: 'absolute', top: 1400, width: 1080, display: 'flex', justifyContent: 'center', transform: `scale(${back(ramp(t, q.cta.from, 0.35))})`}}><div style={{background: C.paper, color: C.bg, borderRadius: 18, padding: '2px 32px 8px', fontWeight: 900, fontSize: 52, lineHeight: 1.35}}>{q.cta.text}</div></div>}
       {q.audio ? <Audio src={staticFile(q.audio)} /> : null}

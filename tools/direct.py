@@ -90,7 +90,7 @@ def out_of_picture(q):
     l, r, top, low = view['seen']
     tracks = [{p['id']: p['p'] for p in m['scene']['players']} for m in q['sets']]
     for s in q['show']:
-        if s['k'] in ('card', 'list', 'poster', 'me'):
+        if s['k'] in ('card', 'list', 'poster', 'me', 'hero', 'words', 'man'):
             continue
         for who in {s.get('who'), s.get('a'), s.get('b')} - {None, 'ball'}:
             for f in (.2, .5, .8):
@@ -104,8 +104,22 @@ def out_of_picture(q):
     return bad
 
 
-def props(pack, tl, face=None, audio=None):
-    """pack['sets'] holds several moves when the long video cuts between them; a shot says which one it shows (`set`). A Short is one move."""
+def wake(match, k, scene, seconds, still):
+    """The first line often waits at one moment. Under big words that looks dead, so the move comes running into this moment. `still`: a picture that nobody explains may simply go on."""
+    here = np.flatnonzero(k)
+    n = min(int(seconds * FPS), len(here) - 1)
+    end = match[here[n]]
+    begin = max(scene['t0'], end - .85 * n / FPS)
+    if end - match[here[0]] < .5 * n / FPS and end - begin > .2:
+        match[here[:n]] = np.linspace(begin, end, n, endpoint=False)
+    elif still and np.ptp(match[here]) < .01:
+        last = scene['t0'] + (len(scene['ball']) - 1) / scene['fps']
+        match[here] = np.minimum(end + np.arange(len(here)) / FPS * .8, last)
+
+
+def props(pack, tl, face=None, audio=None, lively=0):
+    """pack['sets'] holds several moves when the long video cuts between them; a shot says which one it shows (`set`). A Short is one move.
+    lively: so many seconds at the start the small players really run, because big words stand over them (tools/photos.py)."""
     sets, n = pack.get('sets') or [pack], int(round(tl['dur'] * FPS))
     t = np.arange(n) / FPS
     begins = [when(tl, s['from']) for s in pack['shots']] + [tl['dur']]
@@ -115,6 +129,8 @@ def props(pack, tl, face=None, audio=None):
         x = _rising([when(tl, e, b) for e, _ in s['play']], 'play')
         y = [_moment(pack, m) for _, m in s['play']]
         match[k] = PchipInterpolator(x, y, extrapolate=False)(np.clip(t[k], x[0], x[-1])) if len(x) > 1 else y[0]
+        if lively and s is pack['shots'][0]:
+            wake(match, k, sets[s.get('set', 0)]['scene'], lively, still=bool(pack.get('wide')))
         speed.append(max((abs(q - p) / (d - c) for p, q, c, d in zip(y, y[1:], x, x[1:])), default=0))
         cam[k] = _camera(s, tl, b, t[k], match[k], sets[s.get('set', 0)]['scene'])
         which[k] = s.get('set', 0)

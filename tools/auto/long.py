@@ -13,6 +13,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
 import match
+import photos
 import watch
 import wide
 import wiki
@@ -325,7 +326,8 @@ def write(day, games, ideas, told, made):
         before = [f'{c["story"]["note"]}: {" ".join(x["text"] for x in c["story"]["lines"][-2:])}' for c in chapters]
         chapters.append(notes.get(f'chapter{k + 1}') or notes.put(f'chapter{k + 1}', write_chapter(k, g, plan, before, week)))
     frame = notes.get('frame') or notes.put('frame', write_frame(goals, plan, chapters, week))
-    parts = [frame['opening'], *(c['pack'] for c in chapters), frame['end']]
+    every = [g.d for g in goals]
+    parts = [photos.remember(frame['opening'], every), *(photos.remember(c['pack'], g.d) for c, g in zip(chapters, goals)), photos.remember(frame['end'], every)]
     names = ['البداية', *(f'جول {k + 1}: {g.goal["name"]}' for k, g in enumerate(goals)), 'النهاية']
     shown = ['Intro', *(f'{g.goal["full"]}, {g.score["after"]}' for g in goals), 'What we learned']
     sites = ', '.join(dict.fromkeys(p['site'] for g in goals for p in g.pages))
