@@ -38,8 +38,8 @@ class FakeLine:
 
     say = bot.Line.say
 
-    def video(self, path, caption, buttons):
-        assert os.path.exists(path)
+    def video(self, path, caption, buttons, wide=False):
+        assert os.path.exists(path) and [len(r) for r in buttons] == [1, 2]                               # n8n has places for three buttons
         self.videos.append((os.path.basename(path), caption, [d for r in buttons for _, d in r]))
 
     def voice(self, path, caption, title):

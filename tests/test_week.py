@@ -36,8 +36,8 @@ class Line:
         self.sent.append((data.get('text', ''), []))
         return {}
 
-    def video(self, path, caption, buttons):
-        assert os.path.exists(path)
+    def video(self, path, caption, buttons, wide=False):
+        assert os.path.exists(path) and wide and [len(r) for r in buttons] == [1, 2]                      # n8n has places for three buttons
         self.videos.append((os.path.basename(path), caption, [d for r in buttons for _, d in r]))
 
     def voice(self, path, caption, title):
@@ -104,8 +104,11 @@ class Week(unittest.TestCase):
         self.record(self.parts[0])
         self.built(self.parts[0], video=film)
         name, caption, buttons = self.line.videos[-1]
-        self.assertEqual((name, buttons), ('episode.mp4', []))
-        self.assertIn('فاضل 6 أجزاء', caption)
+        self.assertEqual((name, buttons), ('episode.mp4', [f'{x}:{self.parts[0]}' for x in ('go', 'again', 'left')]))
+        self.assertLess(len(caption), 1024)
+        for data, said in zip(buttons, ('فاضل 6 أجزاء', 'سجّله كله تاني', 'فاضل 6 من 7')):
+            self.press(data)
+            self.assertIn(said, self.line.sent[-1][0])
         self.record(self.parts[0])                   # the light was bad: he sees the new one too
         self.built(self.parts[0], video=film)
         self.assertEqual(len(self.line.videos), 2)
