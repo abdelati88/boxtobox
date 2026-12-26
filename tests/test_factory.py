@@ -346,10 +346,10 @@ class Talk(unittest.TestCase):
         self.f.maker, self.f.asked = type('P', (), dict(poll=lambda s: 0))(), asked
         self.f.look_for_new()
 
-    def match_file(self, i='match-1226-newcastle-mancity-haaland30', day=None):
+    def match_file(self, i='match-1226-newcastle-mancity-haaland30', day=None, kind='match'):
         with open(os.path.join(ROOT, 'episodes', self.ids[0] + '.json'), encoding='utf-8') as f:
             p = json.load(f)
-        p.update(id=i, kind='match', title='A match', day=day or datetime.date.today().isoformat(), look='https://www.youtube.com/results?search_query=x', pages=[dict(site='BBC', url='https://bbc.co.uk')])
+        p.update(id=i, kind=kind, title='A match', day=day or datetime.date.today().isoformat(), look='https://www.youtube.com/results?search_query=x', pages=[dict(site='BBC', url='https://bbc.co.uk')])
         os.makedirs(worker.MADE, exist_ok=True)
         with open(os.path.join(worker.MADE, i + '.json'), 'w', encoding='utf-8') as f:
             json.dump(p, f)
@@ -384,6 +384,31 @@ class Talk(unittest.TestCase):
         self.wrote(kind='match', id=third)
         self.assertEqual(self.f.waiting()['id'], new)                                  # he has recorded most of this one, so it stays
         self.assertEqual(self.f.morning()['id'], new)
+
+    def test_two_cards_in_the_same_minute(self):
+        """At nine n8n sends the match of last week, and just then the Mac finishes the topic of today: the topic stays in front."""
+        day = lambda back: (datetime.date.today() - datetime.timedelta(days=back)).isoformat()
+        old, new = self.match_file('match-1220-arsenal-manunited-havertz49', day(6)), self.match_file('topic-back-three-frees-dalot', day(0), kind='topic')
+        self.f.packs = worker.episodes()
+        self.f.offer(self.f.packs[new])
+        self.ev('sent', id=old)
+        self.assertEqual((self.f.waiting()['id'], self.f.job(old)['status']), (new, 'later'))
+        self.f.move(old, 'sent'), self.f.move(new, 'later')                            # this is how an older version left it
+        self.f.after_update('next')
+        keep, update.fetch = update.fetch, lambda: False
+        try:
+            self.f.daily()
+        finally:
+            update.fetch = keep
+        self.assertEqual((self.f.waiting()['id'], self.f.job(old)['status'], 'bring' in self.f.s), (new, 'later', False))
+        self.f.move(old, 'recorded'), self.f.move(new, 'later')                        # or he recorded the older one before the update: then it is the next one
+        self.f.bring_back()
+        self.assertEqual((self.f.job(new), self.f.upcoming()['id']), (None, new))
+        self.f.offer(self.f.packs[new])
+        self.ev('button', data='skip:' + new)                                          # he does not want it: then nobody brings it back
+        self.f.move(old, 'sent')
+        self.f.bring_back()
+        self.assertEqual(self.f.waiting()['id'], old)
 
     def test_an_old_match_goes_last(self):
         i = self.match_file(day=(datetime.date.today() - datetime.timedelta(days=30)).isoformat())
