@@ -43,8 +43,8 @@ GAME = dict(day=AGO(2), home='Arsenal', away='Manchester United', home_article='
 class Watch(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((watch, 'HOME'), (watch, 'KEY'), (watch, 'ask'), (watch, 'x_ask'), (watch, 'following'), (sources, '_open'), (wiki, 'recent'))]
-        watch.HOME, watch.KEY = os.path.join(self.dir, 'watch'), os.path.join(self.dir, 'x.json')
+        self.old = [(m, k, getattr(m, k)) for m, k in ((watch, 'HOME'), (watch, 'KEY'), (watch, 'WAIT'), (watch, 'ask'), (watch, 'x_ask'), (watch, 'following'), (sources, '_open'), (wiki, 'recent'))]
+        watch.HOME, watch.KEY, watch.WAIT = os.path.join(self.dir, 'watch'), os.path.join(self.dir, 'x.json'), (0, 0)
         self.pages = {'https://www.youtube.com/feeds/videos.xml?channel_id=UC1': YOUTUBE, 'https://b.example/feed': SITE}
         self.opened = []
 
@@ -80,6 +80,21 @@ class Watch(unittest.TestCase):
         self.assertEqual(len(self.opened), n)
         with self.assertRaises(ValueError):
             watch.feed('<!DOCTYPE x [<!ENTITY a "aa">]><rss/>')
+
+    def test_a_busy_website_is_asked_again(self):
+        watch.following = lambda: self.list
+        open_, busy = sources._open, []
+
+        def twice(url, limit=0, accept=''):
+            if 'youtube' in url and len(busy) < 2:
+                busy.append(url)
+                raise OSError('HTTP Error 503: Service Unavailable')
+            return open_(url, limit, accept)
+        sources._open = twice
+        self.assertIn('Tactic Lab', [x['name'] for x in watch.refresh()])
+        self.assertIsNone(watch._read('state.json', {})['said']['youtube:uc1']['problem'])
+        self.assertEqual(sum('down.example' in u for u in self.opened), 3)                                # the one that is really down is given up
+        self.assertEqual(sum('b.example/feed' in u for u in self.opened), 1)                              # and nobody else is asked twice
 
     def test_x_only_with_his_key_and_once_a_day(self):
         watch.following = lambda: self.list
