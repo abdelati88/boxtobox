@@ -33,7 +33,7 @@
 | What an episode is (script, positions, what to show) | `episodes/*.json` |
 | Recording to finished video | `tools/make_episode.py` → `listen.py` (finds the lines), `face.py` (lips, face clip), `timeline.py` (fits his words to the music), `sound.py`, `direct.py` (tells the board what to draw), `render.mjs` |
 | The drawing | `src/Board.tsx` |
-| Real photos: the big one of the first two seconds, the small ones when he says a name, or big words | `tools/photos.py`, kept in `jobs/photos/`; the writer stores who is meant in `cast` |
+| Real photos: the big one of the first two seconds, the small ones when he says a name, or big words | `tools/photos.py`, kept in `jobs/photos/`. Who is seen on the board gets the photo at his name sign (and a sign, a ring and light when the script has none), everybody else near the words; the writer stores who is meant in `cast` |
 | The engine on the Mac, the recording page | `tools/worker.py`, `tools/page.py`, `tools/recorder.html` |
 | What the bot says | `tools/bot.py` |
 | The voice that shows him the tone of a script | `tools/voice.py` (own process, files in `jobs/voice/`); it goes to Telegram once per script and to the recording page |

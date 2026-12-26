@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import numpy as np
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [p for p in (HERE, os.path.join(HERE, 'auto')) if p not in sys.path]
 import direct
@@ -30,6 +32,7 @@ KEPT = 30 * 86400                                    # so long a photo is not lo
 LEAST = 420                                          # pixels: a smaller piece of a photo looks bad when it is big
 BIG, SMALL = 900, 260                                # pixels of the two pictures that we cut
 ROUND = dict(tall=72, wide=64)                       # radius of a small photo next to a name sign
+EDGE = 44                                            # so far a small photo stays away from the edge of the picture
 FREE = re.compile(r'^(cc0|cc-zero|pd|pd-.+|public domain|cc-by(-sa)?-\d\.\d(-(?!nc|nd)[a-z-]+)?)$', re.I)
 
 
@@ -312,7 +315,6 @@ def faces(im):
     """[(x, y, height)] of the faces in a picture, the largest first."""
     import cv2
     import mediapipe as mp
-    import numpy as np
     from mediapipe.tasks.python import BaseOptions, vision
     from common import model
     eye = vision.FaceLandmarker.create_from_options(vision.FaceLandmarkerOptions(base_options=BaseOptions(model_asset_path=model('face.task')), running_mode=vision.RunningMode.IMAGE, num_faces=4))
@@ -425,48 +427,123 @@ def gather(who, tl, job):
 
 
 # ---- into the drawing
-def box_of(q, s, i):
-    """(left, top, right, bottom) of a name sign in picture i, with the same sums as Board.tsx."""
-    view = direct.WIDE if q['wide'] else direct.TALL
-    l, r, top, low = (34, 1886, 170, 846) if q['wide'] else (34, 1046, 660, 1340)
+def spot(q, i, who):
+    """(x, y, size of a metre) of a man, or of the ball, in picture i, and his move."""
     scene = q['sets'][q['set'][i] if q['set'] else 0]['scene']
-    p = next((p for p in scene['players'] if p['id'] == s['who']), None)
-    if p is None:
+    p = next((p for p in scene['players'] if p['id'] == who), None)
+    if p is None and who != 'ball':
         return None
-    x, y, k = direct.project(q['cam'][i], *direct.at(p['p'], scene, q['match'][i])[:2], view=view)
-    size, text = s.get('size', 42), s.get('text') or p['name']
-    w, h = len(text) * size * .55 + size * 1.1, size * 1.5
-    y = (y + direct.big(k) * 1.25 if s.get('below') else y - direct.big(k) * 3.3) + s.get('dy', 0)
-    x, y = min(max(x + s.get('dx', 0), w / 2 + l), r - w / 2), min(max(y, top), low)
+    return *direct.project(q['cam'][i], *direct.at(p['p'] if p else scene['ball'], scene, q['match'][i])[:2], view=direct.WIDE if q['wide'] else direct.TALL), p
+
+
+def box_of(q, s, i, side=None):
+    """(left, top, right, bottom) of a name sign or a pill in picture i, with the same sums as Board.tsx. `side`: a round photo stands there, and the sign makes room for it."""
+    l, r, top, low = (34, 1886, 170, 846) if q['wide'] else (34, 1046, 660, 1340)
+    one = spot(q, i, s.get('who') or s.get('a'))
+    if one is None:
+        return None
+    x, y, k, p = one
+    size, text = s.get('size', 42 if s['k'] == 'label' else 62), s.get('text') or (p or {}).get('name') or ''
+    w, h, room = len(text) * size * .55 + size * 1.1, size * 1.5, 2 * ROUND['wide' if q['wide'] else 'tall'] - 6
+    if s['k'] == 'label':
+        y = y + direct.big(k) * 1.25 if s.get('below') else y - direct.big(k) * 3.3
+    elif s.get('b') and spot(q, i, s['b']):
+        x, y = (np.array([x, y]) + spot(q, i, s['b'])[:2]) / 2
+    x = min(max(x + s.get('dx', 0), w / 2 + l + room * (side == 'left')), r - w / 2 - room * (side == 'right'))
+    y = min(max(y + s.get('dy', 0), top), low)
     return x - w / 2, y - h / 2, x + w / 2, y + h / 2
 
 
+def chip_of(q, box, side):
+    """The square around the round photo at one end of a sign."""
+    R = ROUND['wide' if q['wide'] else 'tall']
+    x, y = box[0] - R + 6 if side == 'left' else box[2] + R - 6, (box[1] + box[3]) / 2
+    return x - R, y - R, x + R, y + R
+
+
 def side_of(q, s, a, b):
-    """Left or right of the sign: where the round photo covers less, and never outside the picture."""
-    view, R = direct.WIDE if q['wide'] else direct.TALL, ROUND['wide' if q['wide'] else 'tall']
-    cost = dict(left=0.0, right=0.0)
+    """(cost, left or right of the sign): where the round photo covers less. It keeps its distance from the edge as long as the other side has room."""
+    view, cost = direct.WIDE if q['wide'] else direct.TALL, dict(left=0.0, right=0.0)
     over = lambda u, v: max(0, min(u[2], v[2]) - max(u[0], v[0])) * max(0, min(u[3], v[3]) - max(u[1], v[1]))
-    for f in (.1, .5, .9):
+    for f in np.linspace(.03, .97, 9):
         t = min(a + f * (b - a), q['dur'] - .05)
         i = int(t * FPS)
-        me = box_of(q, s, i)
-        if me is None:
+        free = box_of(q, s, i)
+        if free is None:
             continue
-        mid = (me[1] + me[3]) / 2
+        things = []                                  # (box, how bad it is to cover it)
+        for o in q['show']:
+            if o is not s and o['k'] in ('label', 'pill') and o['from'] <= t < o['to']:
+                near = next((x['side'] for x in o.get('pics', []) if x['from'] <= t < x['to']), None)
+                other = box_of(q, o, i, near)
+                things += [(x, 5) for x in (other, near and other and chip_of(q, other, near)) if x]
+        for p in q['sets'][q['set'][i] if q['set'] else 0]['scene']['players']:
+            x, y, k, _ = spot(q, i, p['id'])
+            k = direct.big(k)
+            things.append(((x - .5 * k, y - 2.6 * k, x + .5 * k, y), 4 if p['id'] == s['who'] else 1))
+        x, y, _, _ = spot(q, i, 'ball')
+        things.append(((x - 24, y - 24, x + 24, y + 24), 4))
         for side in cost:
-            x = me[0] - R + 16 if side == 'left' else me[2] + R - 16
-            chip = (x - R, mid - R, x + R, mid + R)
-            cost[side] += 1e6 * (chip[0] < 8 or chip[2] > view['w'] - 8)
-            for o in q['show']:
-                if o is not s and o['k'] == 'label' and o['from'] <= t < o['to']:
-                    other = box_of(q, o, i)
-                    cost[side] += over(chip, other) * 5 if other else 0
-            scene = q['sets'][q['set'][i] if q['set'] else 0]['scene']
-            for p in scene['players']:
-                x1, y1, k = direct.project(q['cam'][i], *direct.at(p['p'], scene, q['match'][i])[:2], view=view)
-                k = direct.big(k)
-                cost[side] += over(chip, (x1 - .5 * k, y1 - 2.6 * k, x1 + .5 * k, y1))
-    return min(cost, key=cost.get)
+            wish = chip_of(q, free, side)
+            box = box_of(q, s, i, side)
+            chip = chip_of(q, box, side)
+            cost[side] += 1e6 * (wish[0] < EDGE or wish[2] > view['w'] - EDGE) + sum((over(chip, o) + over(box, o)) * bad for o, bad in things)
+    side = min(cost, key=cost.get)
+    return cost[side], side
+
+
+def seen_on(q, on, a, b):
+    """The longest time between a and b in which he is really seen on the board: (from, to, his id), or None."""
+    l, r, top, low = (direct.WIDE if q['wide'] else direct.TALL)['seen']
+    runs, on = [], {tuple(x) for x in on}
+    for i in range(int(a * FPS), min(int(b * FPS) + 1, q['frames'])):
+        k, t = q['set'][i] if q['set'] else 0, i / FPS
+        who = next((w for m, w in on if m == k), None)
+        one = spot(q, i, who) if who and not any(s['k'] in ('card', 'poster', 'list', 'me') and s['from'] <= t < s['to'] for s in q['show']) else None
+        if one and l < one[0] < r and top < one[1] < low:
+            if runs and runs[-1][3] == i - 1 and runs[-1][2] == who:
+                runs[-1][1], runs[-1][3] = t, i
+            else:
+                runs.append([max(a, t), t, who, i])
+    best = max(runs, key=lambda x: x[1] - x[0], default=None)
+    return tuple(best[:3]) if best and best[1] - best[0] >= .85 else None
+
+
+def sign_of(q, who, name, a, b):
+    """His name sign between a and b, and from when to when it can carry a photo. Without one he gets a new sign, where it covers least."""
+    his = [s for s in q['show'] if s['k'] == 'label' and s['who'] == who and s['from'] < b and s['to'] > a]
+    old = max(his, key=lambda s: min(b, s['to']) - max(a, s['from']), default=None)
+    if old and min(b, old['to']) - max(a, old['from']) >= .85:
+        return old, max(a, old['from']), min(b, old['to'])
+    for s in his:                                    # never two signs at one man
+        a, b = (a, s['from']) if s['from'] - a > b - s['to'] else (s['to'], b)
+    if b - a < .85:
+        return None
+    half, best = len(name) * 42 * .275 + 23, None
+    for dx, dy, below in ((0, 0, 0), (0, -56, 0), (half, 0, 0), (-half, 0, 0), (0, 0, 1), (half, 0, 1), (-half, 0, 1), (half + 60, 90, 0), (-half - 60, 90, 0)):
+        s = {'k': 'label', 'who': who, 'text': name, 'tone': 'peach', 'from': round(a, 3), 'to': round(b, 3), 'dx': round(dx), 'dy': dy, 'below': bool(below)}
+        cost = side_of(q, s, a, b)[0] + 9 * 20 * (abs(dx) + abs(dy) + 40 * below)
+        if best is None or cost < best[0]:
+            best = (cost, s)
+    q['show'].append(best[1])
+    return best[1], a, b
+
+
+def light(q, who, a, b):
+    """He is bright and has a ring, also when the others are dark."""
+    if not any(s['k'] == 'ring' and s['who'] == who and s['from'] <= a + .1 and s['to'] >= b - .3 for s in q['show']):
+        q['show'].append({'k': 'ring', 'who': who, 'from': round(a, 3), 'to': round(b, 3)})
+    q['show'].append({'k': 'focus', 'ids': [who], 'dim': 0, 'from': round(a, 3), 'to': round(b, 3)})
+
+
+def lit(q, tl, a, b):
+    """He stays bright until the sentence with his name is over, or the picture shows another move."""
+    line = next((w['scene'] for w in tl['words'] if w['end'] > a + .1), None)
+    end = min(max([b, *(w['end'] for w in tl['words'] if w['scene'] == line)]), q['dur'])
+    for i in range(int(a * FPS), min(int(end * FPS), q['frames'])) if q['set'] else ():
+        if q['set'][i] != q['set'][int(a * FPS)]:
+            return i / FPS
+    return end
 
 
 def dress(q, pack, who, pics, tl, prefix):
@@ -487,16 +564,16 @@ def dress(q, pack, who, pics, tl, prefix):
         a, b = max(a, till), min(b, q['dur'])
         if k not in pics or b - a < .9:
             continue
-        on, sign = {tuple(x) for x in people[k]['on']}, None
-        for s in q['show']:
-            i = min(int((a + .4) * FPS), q['frames'] - 1)
-            if s['k'] == 'label' and s['from'] <= a + .4 and s['to'] >= a + 1 and (q['set'][i] if q['set'] else 0, s['who']) in on:
-                sign = s
-        seen.append(k)
-        if sign:
-            b = min(b, sign['to'])
-            sign.setdefault('pics', []).append({'src': src(k, 'small'), 'from': round(a, 3), 'to': round(b, 3), 'side': side_of(q, sign, a, b)})
+        here = seen_on(q, people[k]['on'], a, b)
+        if here:                                     # he is on the board: the photo belongs to him there
+            sign = sign_of(q, here[2], people[k]['name'], here[0], here[1])
+            if sign:
+                s, a, b = sign
+                s.setdefault('pics', []).append({'src': src(k, 'small'), 'from': round(a, 3), 'to': round(b, 3), 'side': side_of(q, s, a, b)[1]})
+                seen.append(k)
+                light(q, here[2], a, lit(q, tl, a, b))
         else:
+            seen.append(k)
             alone.append({'k': 'man', 'from': round(a, 3), 'to': round(b, 3), 'photo': src(k, 'small'), 'text': people[k]['name']})
     for x, y in zip(alone, alone[1:]):               # one after the other: they share one place
         x['to'] = min(x['to'], round(y['from'] + .05, 3))

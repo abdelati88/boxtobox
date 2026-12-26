@@ -107,9 +107,9 @@ const Player: React.FC<{P: Proj; u: number; w: number; phase: number; speed: num
 };
 
 // Where a sign really stands: it never leaves the picture. tools/photos.py box_of() has the same sums.
-const pillBox = (L: typeof TALL, x: number, y: number, text: string, size: number) => { const w = text.length * size * 0.55 + size * 1.1; return {w, h: size * 1.5, px: clamp(x, w / 2 + L.px[0], L.px[1] - w / 2), py: clamp(y, L.py[0], L.py[1])}; };
-const Pill: React.FC<{x: number; y: number; text: string; tone?: Tone; size?: number; k?: number; o?: number}> = ({x, y, text, tone = 'peach', size = 38, k = 1, o = 1}) => {
-  const L = React.useContext(Lay), {w, h, px, py} = pillBox(L, x, y, text, size);
+const pillBox = (L: typeof TALL, x: number, y: number, text: string, size: number, room = [0, 0]) => { const w = text.length * size * 0.55 + size * 1.1; return {w, h: size * 1.5, px: clamp(x, w / 2 + L.px[0] + room[0], L.px[1] - w / 2 - room[1]), py: clamp(y, L.py[0], L.py[1])}; };
+const Pill: React.FC<{x: number; y: number; text: string; tone?: Tone; size?: number; k?: number; o?: number; room?: number[]}> = ({x, y, text, tone = 'peach', size = 38, k = 1, o = 1, room}) => {
+  const L = React.useContext(Lay), {w, h, px, py} = pillBox(L, x, y, text, size, room);
   return <g transform={`translate(${px.toFixed(1)},${py.toFixed(1)}) scale(${k})`} opacity={o}><rect x={-w / 2} y={-h / 2} width={w} height={h} rx={h * 0.32} fill={TONE[tone].bg} /><text x={0} y={size * 0.34} textAnchor="middle" fontFamily="Cairo" fontWeight={800} fontSize={size} fill={TONE[tone].fg}>{text}</text></g>;
 };
 const Arrow: React.FC<{pts: P2[]; k: number; color: string; width?: number; dash?: string}> = ({pts, k, color, width = 13, dash}) => {
@@ -190,7 +190,7 @@ const Round: React.FC<{src: string; x: number; y: number; r: number; k: number; 
   <div style={{position: 'absolute', left: x - r, top: y - r, width: 2 * r, height: 2 * r, borderRadius: '50%', overflow: 'hidden', border: `5px solid ${C.paper}`, boxSizing: 'border-box', background: C.ink, transform: `scale(${k})`, opacity: o}}><Img src={staticFile(src)} style={{width: '100%', height: '100%', objectFit: 'cover', display: 'block'}} /></div>
 );
 const Man: React.FC<{s: Show; t: number; wide: boolean}> = ({s, t, wide}) => {
-  const x = wide ? 1712 : 900, y = wide ? 890 : 372, r = wide ? 88 : 92, k = back(ramp(t, s.from, 0.3)), o = 1 - ramp(t, s.to - 0.25, 0.25);
+  const half = s.text!.length * 10.5 + 22, x = Math.min(wide ? 1712 : 900, (wide ? 1920 : 1080) - 40 - half), y = wide ? 890 : 372, r = wide ? 88 : 92, k = back(ramp(t, s.from, 0.3)), o = 1 - ramp(t, s.to - 0.25, 0.25);
   return <><Round src={s.photo!} x={x} y={y} r={r} k={k} o={o} /><div style={{position: 'absolute', left: x - 200, width: 400, top: y + r - 22, display: 'flex', justifyContent: 'center', opacity: o, transform: `scale(${k})`}}><div style={{background: C.peach, color: C.bg, borderRadius: 14, padding: '0 18px 3px', fontWeight: 800, fontSize: 36, lineHeight: 1.35, whiteSpace: 'nowrap'}}>{s.text}</div></div></>;
 };
 
@@ -216,8 +216,9 @@ export const Board: React.FC<BoardProps> = (q) => {
   const talking = q.words.some((w) => t >= w.start && t < w.end + 0.06), net = q.wide ? (m >= now.goalM ? m - now.goalM : -1) : hit;     // in a replay the net moves again, without the flash
   const me = Math.max(0, ...of('me').map((s) => Math.min(s.from <= 0.02 ? 1 : eo(ramp(t, s.from, 0.45)), 1 - eo(ramp(t, s.to - 0.4, 0.4))))), mix = (a: number, z: number) => a + (z - a) * me, fx = mix(L.face.x, 460), fy = mix(L.face.y, 470), fr = mix(L.face.r, 330);
   const picture = q.thumb !== undefined, hero = of('hero')[0], big_ = of('words')[0], cover = hero ?? big_;
-  // the round photo stands at the end of the name sign and moves with it
-  const rounds = of('label').flatMap((s) => (s.pics ?? []).filter((x) => t >= x.from && t < x.to).map((x) => { const p = pos(s.who), size = s.size ?? 42, r = q.wide ? 64 : 72, z = pillBox(L, p.x + (s.dx ?? 0), s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0), s.text ?? who(s.who)!.name, size); return {...x, r, x: x.side === 'left' ? z.px - z.w / 2 - r + 16 : z.px + z.w / 2 + r - 16, y: z.py}; }));
+  // the round photo stands at the end of the name sign and moves with it. Near the edge the sign makes room, so the photo is never cut off
+  const R = q.wide ? 64 : 72, sign = (s: Show) => { const p = pos(s.who), room = [0, 0]; for (const x of s.pics ?? []) if (t >= x.from && t < x.to) room[x.side === 'left' ? 0 : 1] = (2 * R - 6) * Math.min(ramp(t, x.from, 0.12), 1 - ramp(t, x.to - 0.12, 0.12)); return {x: p.x + (s.dx ?? 0), y: s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0), text: s.text ?? who(s.who)!.name, size: s.size ?? 42, room}; };
+  const rounds = of('label').flatMap((s) => (s.pics ?? []).filter((x) => t >= x.from && t < x.to).map((x) => { const g = sign(s), z = pillBox(L, g.x, g.y, g.text, g.size, g.room); return {...x, r: R, x: x.side === 'left' ? z.px - z.w / 2 - R + 6 : z.px + z.w / 2 + R - 6, y: z.py}; }));
   const sum = now.score && (q.wide ? m >= now.goalM : hit >= 0) ? now.score.after : now.score?.before;
   return (
     <Lay.Provider value={L}><AbsoluteFill style={{background: C.bg, fontFamily: 'Cairo', overflow: 'hidden'}}>
@@ -248,7 +249,7 @@ export const Board: React.FC<BoardProps> = (q) => {
           <ellipse cx={bs.x} cy={bs.y} rx={br * 1.05} ry={br * 0.5} fill="#07130e" opacity={0.5} />
           {list.map(({p, u, w, phase, speed}) => <Player key={p.id} P={P} u={u} w={w} phase={phase} speed={speed} el={cam[3]} c={p.gk ? (p.team === 'att' ? now.kits.gkAtt : now.kits.gkDef) : now.kits[p.team]} n={p.n} dim={1 - D * (1 - clamp(hi(p.id)))} kick={act('kick', p.id)} jump={act('head', p.id) * 0.2} />)}
           <circle cx={bp.x} cy={bp.y} r={br} fill="#fffaf0" stroke={C.bg} strokeWidth={3.5} /><circle cx={bp.x} cy={bp.y} r={br * 0.36} fill={C.bg} />
-          {of('label').map((s, i) => { const p = pos(s.who); return <Pill key={i} x={p.x + (s.dx ?? 0)} y={s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0)} text={s.text ?? who(s.who)!.name} tone={s.tone ?? 'peach'} size={s.size ?? 42} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />; })}
+          {of('label').map((s, i) => <Pill key={i} {...sign(s)} tone={s.tone ?? 'peach'} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />)}
           {of('pill').map((s, i) => { const a = pos(s.a ?? s.who), c = s.b ? pos(s.b) : a; return <Pill key={i} x={(a.x + c.x) / 2 + (s.dx ?? 0)} y={(a.y + c.y) / 2 + (s.dy ?? 0)} text={s.text ?? ''} tone={s.tone ?? 'paper'} size={s.size ?? 62} k={pop(s)} o={out(s)} />; })}
         </g>
         <rect y={L.h - (q.wide ? 230 : 560)} width={L.w} height={q.wide ? 230 : 560} fill="url(#shade)" />

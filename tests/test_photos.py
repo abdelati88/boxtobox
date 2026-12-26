@@ -166,8 +166,13 @@ class Photos(unittest.TestCase):
         said = [w['start'] for w in tl['words'] if w['text'].startswith('Cancelo')]
         signs = [x for s in by('label') if s['who'] == 'cancelo' for x in s['pics']]
         self.assertTrue(signs and all(any(x['from'] - .1 <= t <= x['to'] for t in said) for x in signs))
-        self.assertEqual([s['text'] for s in by('man')], ['Raphinha'])                                     # no name sign in this line, so he stands near the words
-        self.assertTrue(all(x['from'] >= photos.OPEN for x in [*signs, *by('man')]))
+        self.assertFalse(by('man'))                                                                      # everybody who is named stands on the board
+        eleven = [s for s in by('label') if s['who'] == 'raphinha']                                      # the script has no sign for him, so he gets one, with a ring, and he is bright
+        self.assertEqual([(s['text'], len(s['pics'])) for s in eleven], [('Raphinha', 1)])
+        a, b = eleven[0]['from'], eleven[0]['to']
+        self.assertTrue(any(s['who'] == 'raphinha' and s['from'] <= a and s['to'] >= b for s in by('ring')))
+        self.assertTrue(any('raphinha' in s['ids'] and s['from'] <= a and s['to'] >= b for s in by('focus')))
+        self.assertTrue(all(x['from'] >= photos.OPEN for x in [*signs, *eleven[0]['pics']]))
         self.assertTrue(q['photos'] and all(os.path.exists(os.path.join(job, f)) for f in q['photos']))
         self.assertEqual({t['name'] for t in thanks}, {'Rodri', 'João Cancelo', 'Raphinha'})
 
@@ -175,7 +180,37 @@ class Photos(unittest.TestCase):
         self.some()
         self.pack['lines'][1] = dict(text='It is Rodri. Flick lost a man against Real Sociedad.')
         q, _, _ = photos.picture(self.pack, speak.pretend(self.pack), os.path.join(self.dir, 'job'), EPISODE)
-        self.assertEqual([s['text'] for s in q['show'] if s['k'] == 'man'], ['Flick', 'Raphinha'])
+        self.assertEqual([s['text'] for s in q['show'] if s['k'] == 'man'], ['Flick'])                 # only who is not on the board
+
+    def test_a_photo_never_touches_the_edge(self):
+        """Wherever a man stands: the photo is whole, with some space, and it changes the side when there is no room."""
+        self.some()
+        q, _, _ = photos.picture(self.pack, speak.pretend(self.pack), os.path.join(self.dir, 'job'), EPISODE)
+        for wide, size in ((False, 1080), (True, 1920)):
+            q['wide'], sides = wide, set()
+            for u in range(-34, 35, 2):
+                s = dict(k='label', who='cancelo', text='Cancelo', size=42, **{'from': 20.0, 'to': 22.0})
+                keep, photos.spot = photos.spot, lambda q, i, who, u=u: (size / 2 + u * size / 60, 900 if not wide else 500, 20, None) if who == 'cancelo' else (-999, -999, 20, None)
+                try:
+                    side = photos.side_of(q, s, 20.0, 22.0)[1]
+                    chip = photos.chip_of(q, photos.box_of(q, s, 620, side), side)
+                finally:
+                    photos.spot = keep
+                sides.add(side)
+                self.assertTrue(photos.EDGE <= chip[0] and chip[2] <= size - photos.EDGE, (wide, u, side, chip))
+            self.assertEqual(sides, {'left', 'right'})
+
+    def test_somebody_outside_the_picture(self):
+        """He plays, but the camera does not show him now: near the words. And never two signs at one man."""
+        self.some()
+        tl = speak.pretend(self.pack)
+        for p in self.pack['scene']['players']:
+            if p['id'] == 'raphinha':
+                p['p'] = [[200.0, 200.0, *x[2:]] for x in p['p']]
+        q, _, _ = photos.picture(self.pack, tl, os.path.join(self.dir, 'job'), EPISODE)
+        self.assertEqual([s['text'] for s in q['show'] if s['k'] == 'man'], ['Raphinha'])
+        signs = [s for s in q['show'] if s['k'] == 'label']
+        self.assertFalse([1 for a in signs for b in signs if a is not b and a['who'] == b['who'] and a['from'] < b['to'] - .3 and b['from'] < a['to'] - .3])
 
     def test_nothing_stops_an_episode(self):
         """No internet, no photo, a strange answer: big words, and the board moves under them."""
