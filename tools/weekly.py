@@ -15,7 +15,7 @@ import time
 
 import bot
 import voice
-from common import ROOT, load, save
+from common import ROOT, load, run, save
 
 DIGITS = str.maketrans('٠١٢٣٤٥٦٧٨٩', '0123456789')
 TRIES = 4                                            # how often the Mac tries to write the video of one week
@@ -173,6 +173,7 @@ class Weekly:
         i, name = j['id'], self.part_name(j['id'])
         if r['status'] == 'ready':
             self.move(i, 'done', wanted=None, tries=0, unclear=r.get('unclear', []), lips='lips' in r.get('notes', []))
+            self.sample(i, name, r.get('video') or '')
         elif r['status'] == 'retake':
             self.move(i, 'again', wanted=r['lines'] + r['unclear'])
             self.line.say(f'🎬 الفيديو الطويل، {name}\n' + bot.retake(pack, r['lines'], r['unclear']))
@@ -184,6 +185,22 @@ class Weekly:
         else:
             self.move(i, 'again', wanted=None, videos=[], tries=0)
             self.line.say(f'⚠️ {name} من الفيديو الطويل وقف مني مرتين. سجّله تاني من {bot.PAGE}، ولو اتكررت قول لـ Claude.')
+
+    def sample(self, i, name, video):
+        """The first finished part goes to him at once, so he sees his face, his voice and the board together before he records the rest."""
+        parts = self.parts(self.s['jobs'][self.packs[i]['week']])
+        left = sum(p['status'] != 'done' for p in parts)
+        if left < len(parts) - 1 or not os.path.exists(video):
+            return
+        try:
+            if os.path.getsize(video) > 44e6:        # Telegram takes at most 50 MB from a bot
+                look = os.path.join(os.path.dirname(video), 'look.mp4')
+                run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', video, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '3M', '-maxrate', '4M', '-bufsize', '8M', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', look)
+                video = look
+            self.line.video(video, f'🎬 {name}: أول جزء من الفيديو الطويل بعد التركيب، عشان تشوف شكله قبل ما تكمّل.\n\nبص على 3 حاجات:\n• وشك واضح ومنوّر؟\n• صوتك عالي ومن غير صدى؟\n• الكلام ماشي مع الرسم؟\n\n'
+                                   f'عجبك؟ كمّل الباقي من نفس المكان وبنفس اللبس. فاضل {left} أجزاء.\nمش عاجبك؟ سجّله تاني من {bot.PAGE}', [])
+        except Exception as e:                       # the part itself is safe
+            print('no sample:', str(e)[:200], flush=True)
 
     def part_recorded(self, i):
         """A new recording of one part. A finished video goes back to work."""
