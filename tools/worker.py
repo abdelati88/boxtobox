@@ -244,6 +244,8 @@ class Factory(Analysts, Weekly):
         pack = self.packs[i]
         if pack['kind'] == 'week':
             return self.week_button(what, j, pack) if j else None
+        if pack['kind'] == 'part':
+            return self.part_button(what, j, pack) if j else None
         if what == 'next':
             if j and j['status'] not in ('sent', 'retake'):
                 return
@@ -542,7 +544,7 @@ class Factory(Analysts, Weekly):
     def hand_in(self, j):
         i, rev = j['id'], j['rev']
         small = os.path.join(OUT, f'{i}_v{rev}.preview.mp4')               # the long video itself is too big for Telegram
-        self.line.video(small if os.path.exists(small) else os.path.join(OUT, f'{i}_v{rev}.mp4'), j['caption'], [[('✅ موافق', f'ok:{i}:{rev}')], [('🎙 أعيد سطر', f'redo:{i}:{rev}'), ('❌ إلغاء', f'drop:{i}:{rev}')]])
+        self.line.video(small if os.path.exists(small) else os.path.join(OUT, f'{i}_v{rev}.mp4'), j['caption'], [[('✅ موافق', f'ok:{i}:{rev}')], [('🎙 أعيد سطر', f'redo:{i}:{rev}'), ('❌ إلغاء', f'drop:{i}:{rev}')]], wide=self.packs[i]['kind'] == 'week')
         self.move(i, 'review')
 
     # ---- after his approval

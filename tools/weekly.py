@@ -198,9 +198,20 @@ class Weekly:
                 run('ffmpeg', '-nostdin', '-v', 'error', '-y', '-i', video, '-vf', 'scale=1280:-2', '-c:v', 'libx264', '-preset', 'veryfast', '-b:v', '3M', '-maxrate', '4M', '-bufsize', '8M', '-c:a', 'aac', '-b:a', '128k', '-movflags', '+faststart', look)
                 video = look
             self.line.video(video, f'🎬 {name}: أول جزء من الفيديو الطويل بعد التركيب، عشان تشوف شكله قبل ما تكمّل.\n\nبص على 3 حاجات:\n• وشك واضح ومنوّر؟\n• صوتك عالي ومن غير صدى؟\n• الكلام ماشي مع الرسم؟\n\n'
-                                   f'عجبك؟ كمّل الباقي من نفس المكان وبنفس اللبس. فاضل {left} أجزاء.\nمش عاجبك؟ سجّله تاني من {bot.PAGE}', [])
+                                   'عجبك؟ كمّل الباقي من نفس المكان وبنفس اللبس.', [[('👍 عجبني، هكمّل', f'go:{i}')], [('🎙 هعيده', f'again:{i}'), ('📋 فاضل إيه؟', f'left:{i}')]], wide=True)
         except Exception as e:                       # the part itself is safe
             print('no sample:', str(e)[:200], flush=True)
+
+    def part_button(self, what, j, pack):
+        """Under that first part."""
+        w = self.s['jobs'][pack['week']]
+        left = sum(p['status'] != 'done' for p in self.parts(w))
+        if what == 'go':
+            self.line.say(f'تمام 👏 فاضل {left} أجزاء.\nافتح {bot.PAGE} ودوس "الفيديو الطويل"، وسجّلهم وقت ما تحب. أول ما يخلصوا بجمّعهم وأبعتلك الفيديو كله.' if left else 'كل الأجزاء اتسجلت 👏')
+        elif what == 'again':
+            self.line.say(f'افتح {bot.PAGE} ودوس "الفيديو الطويل"، واختار "{self.part_name(j["id"])}"، وسجّله كله تاني. الجديد هياخد مكان القديم، وهبعتهولك أول ما يخلص.')
+        elif what == 'left':
+            self.line.say(bot.week_card(self.packs[w['id']], self.parts(w)))
 
     def part_recorded(self, i):
         """A new recording of one part. A finished video goes back to work."""

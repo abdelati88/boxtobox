@@ -38,8 +38,8 @@ class FakeLine:
 
     say = bot.Line.say
 
-    def video(self, path, caption, buttons):
-        assert os.path.exists(path)
+    def video(self, path, caption, buttons, wide=False):
+        assert os.path.exists(path) and [len(r) for r in buttons] == [1, 2]                               # n8n has places for three buttons
         self.videos.append((os.path.basename(path), caption, [d for r in buttons for _, d in r]))
 
     def voice(self, path, caption, title):
@@ -270,7 +270,7 @@ class Talk(unittest.TestCase):
         first, works = self.ids[0], self.line.video
         self.ev('sent', id=first), self.ev('video', file_id='a')
 
-        def down(*a):
+        def down(*a, **q):
             raise OSError('no internet')
         self.line.video = down
         with self.assertRaises(OSError):

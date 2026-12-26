@@ -81,7 +81,7 @@ def build(owner='OWNER_CHAT_ID', slug='SECRET_WORD', credential='CREDENTIAL_ID')
             x = when('With Buttons?', '={{ $json.pressable }}', 720, y)
         elif path == 'video':
             x = telegram('Send Video', 720, y, {'operation': 'sendVideo', 'chatId': '={{ $json.chat }}', 'binaryData': True, 'binaryPropertyName': 'video', **buttons((0,), (1, 2)),
-                                               'additionalFields': {'caption': '={{ $json.caption }}', 'parse_mode': 'HTML', 'width': 1080, 'height': 1920}})
+                                               'additionalFields': {'caption': '={{ $json.caption }}', 'parse_mode': 'HTML', 'width': '={{ Number($("Mac: Video").first().json.body.width) || 1080 }}', 'height': '={{ Number($("Mac: Video").first().json.body.height) || 1920 }}'}})
         else:
             x = telegram('Get File', 720, y, {'resource': 'file', 'fileId': '={{ $json.file_id }}'})
         done = add('Give File', 'respondToWebhook', 1.1, 960, y, {'respondWith': 'binary', 'options': {}}) if path == 'file' else answer(f'Done ({label})', 1200 if path == 'send' else 960, y, '{"ok":true}', 200)

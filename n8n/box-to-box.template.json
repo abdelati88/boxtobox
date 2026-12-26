@@ -671,8 +671,8 @@
         "additionalFields": {
           "caption": "={{ $json.caption }}",
           "parse_mode": "HTML",
-          "width": 1080,
-          "height": 1920
+          "width": "={{ Number($(\"Mac: Video\").first().json.body.width) || 1080 }}",
+          "height": "={{ Number($(\"Mac: Video\").first().json.body.height) || 1920 }}"
         }
       },
       "id": "b2b-27",
