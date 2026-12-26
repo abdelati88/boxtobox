@@ -83,8 +83,11 @@ const Goal: React.FC<{P: Proj; hit: number; at: number}> = ({P, hit, at}) => {
   return <g><path d={net.join('')} fill="none" stroke="#fffaf0" strokeWidth={1.5} opacity={0.42} />{post(P(-g, 0), P(-g, 0, h))}{post(P(g, 0), P(g, 0, h))}{post(P(-g, 0, h), P(g, 0, h))}</g>;
 };
 
+// Seen from far away the players would be too small for a phone, so they shrink only half as fast as the pitch (tools/direct.py `big` is the same).
+const big = (k: number) => (k < 24 ? 24 - (24 - k) * 0.5 : k);
+
 const Player: React.FC<{P: Proj; u: number; w: number; phase: number; speed: number; c: Kit; n: string; dim: number; kick: number; jump: number; el: number}> = ({P, u, w, phase, speed, c, n, dim, kick, jump, el}) => {
-  const p = P(u, w), s = p.k * 1.6, h = clamp(Math.cos((el * Math.PI) / 180) / Math.cos((34 * Math.PI) / 180), 0.72, 1.05);
+  const p = P(u, w), s = big(p.k) * 1.6, h = clamp(Math.cos((el * Math.PI) / 180) / Math.cos((34 * Math.PI) / 180), 0.72, 1.05);
   const sw = clamp(speed / 5) * 0.3, l = Math.sin(phase * 1.75) * sw * s, lift = Math.abs(Math.cos(phase * 1.75)) * 0.03 * s + jump * s, Y = (v: number) => v * h * s, X = (v: number) => v * s;
   return (
     <g transform={`translate(${p.x.toFixed(1)},${p.y.toFixed(1)})`} opacity={dim}>
@@ -207,14 +210,14 @@ export const Board: React.FC<BoardProps> = (q) => {
           {of('space').map((s, i) => { const p = who(s.who)!, c = at(p.p, s.m0 ?? m), r = (s.r ?? 5) * eo(ramp(t, s.from, s.grow ?? 0.6)), z = Array.from({length: 72}, (_, j) => { const a = (j / 72) * Math.PI * 2; return P(c[0] + r * Math.cos(a), c[1] + r * Math.sin(a)); }); return <g key={i} opacity={out(s)}><path d={path(z)} fill={tone(s, 'mint')} opacity={0.28} /><path d={path(z)} fill="none" stroke={tone(s, 'mint')} strokeWidth={6} strokeDasharray="22 14" /></g>; })}
           {of('run').map((s, i) => { const p = who(s.who)!, e = Math.min(m, s.m1 ?? 1e9); if (e <= s.m0! + 0.02) return null; const z = seg(p.p, s.m0!, e, 70, true); return <g key={i} opacity={out(s)}><path d={path(z, false)} fill="none" stroke="#07130e" strokeWidth={24} strokeLinecap="round" opacity={0.35} /><path d={path(z, false)} fill="none" stroke={tone(s, 'peach')} strokeWidth={13} strokeLinecap="round" strokeLinejoin="round" /></g>; })}
           {of('ball').map((s, i) => { const e = Math.min(m, s.m1 ?? 1e9); if (e <= s.m0! + 0.02) return null; return <g key={i} opacity={out(s)}><path d={path(seg(S.ball, s.m0!, e, 40, true), false)} fill="none" stroke="#07130e" strokeWidth={8} opacity={0.28} strokeLinecap="round" /><path d={path(seg(S.ball, s.m0!, e, 50), false)} fill="none" stroke={C.paper} strokeWidth={10} strokeLinecap="round" strokeDasharray="3 18" /></g>; })}
-          {of('ring').map((s, i) => { const p = pos(s.who); return <ellipse key={i} opacity={win(t, s.from, s.to)} cx={p.x} cy={p.y} rx={p.k * 1.2} ry={p.k * 0.72} fill={tone(s, 'peach')} fillOpacity={0.16} stroke={tone(s, 'peach')} strokeWidth={7} strokeDasharray={s.solid ? undefined : '30 14'} strokeDashoffset={-t * 46} />; })}
+          {of('ring').map((s, i) => { const p = pos(s.who); return <ellipse key={i} opacity={win(t, s.from, s.to)} cx={p.x} cy={p.y} rx={big(p.k) * 1.2} ry={big(p.k) * 0.72} fill={tone(s, 'peach')} fillOpacity={0.16} stroke={tone(s, 'peach')} strokeWidth={7} strokeDasharray={s.solid ? undefined : '30 14'} strokeDashoffset={-t * 46} />; })}
           {of('pull').map((s, i) => { const a = at(who(s.a)!.p, s.m0 ?? m), c = at(who(s.b)!.p, m), f = s.frac ?? 0.82; return <g key={i} opacity={out(s)}><Arrow pts={Array.from({length: 24}, (_, j) => { const k = (j / 23) * f; return P(a[0] + (c[0] - a[0]) * k, a[1] + (c[1] - a[1]) * k); })} k={eo(ramp(t, s.from + 0.2, 0.7))} color={tone(s, 'red')} width={11} dash="20 14" /></g>; })}
           {of('link').map((s, i) => { const a = pos(s.a), c = pos(s.b), k = eo(ramp(t, s.from, 0.45)); return <line key={i} x1={a.x} y1={a.y} x2={a.x + (c.x - a.x) * k} y2={a.y + (c.y - a.y) * k} stroke={tone(s, 'paper')} strokeWidth={8} opacity={out(s)} />; })}
           {of('arrow').map((s, i) => <g key={i} opacity={out(s)}><Arrow pts={seg(s.who === 'ball' ? S.ball : who(s.who)!.p, s.m0!, s.m1!, 30, true)} k={eo(ramp(t, s.from, s.grow ?? 0.5))} color={tone(s, s.who === 'ball' ? 'paper' : 'peach')} width={s.width ?? (s.who === 'ball' ? 13 : 16)} dash={s.dash ?? s.who === 'ball' ? '4 18' : undefined} /></g>)}
           <ellipse cx={bs.x} cy={bs.y} rx={br * 1.05} ry={br * 0.5} fill="#07130e" opacity={0.5} />
           {list.map(({p, u, w, phase, speed}) => <Player key={p.id} P={P} u={u} w={w} phase={phase} speed={speed} el={cam[3]} c={p.gk ? (p.team === 'att' ? now.kits.gkAtt : now.kits.gkDef) : now.kits[p.team]} n={p.n} dim={1 - D * (1 - clamp(hi(p.id)))} kick={act('kick', p.id)} jump={act('head', p.id) * 0.2} />)}
           <circle cx={bp.x} cy={bp.y} r={br} fill="#fffaf0" stroke={C.bg} strokeWidth={3.5} /><circle cx={bp.x} cy={bp.y} r={br * 0.36} fill={C.bg} />
-          {of('label').map((s, i) => { const p = pos(s.who); return <Pill key={i} x={p.x + (s.dx ?? 0)} y={s.below ? p.y + p.k * 1.25 + (s.dy ?? 0) : p.y - p.k * 3.3 + (s.dy ?? 0)} text={s.text ?? who(s.who)!.name} tone={s.tone ?? 'peach'} size={s.size ?? 42} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />; })}
+          {of('label').map((s, i) => { const p = pos(s.who); return <Pill key={i} x={p.x + (s.dx ?? 0)} y={s.below ? p.y + big(p.k) * 1.25 + (s.dy ?? 0) : p.y - big(p.k) * 3.3 + (s.dy ?? 0)} text={s.text ?? who(s.who)!.name} tone={s.tone ?? 'peach'} size={s.size ?? 42} k={s.from <= 0.02 ? 1 : pop(s)} o={out(s)} />; })}
           {of('pill').map((s, i) => { const a = pos(s.a ?? s.who), c = s.b ? pos(s.b) : a; return <Pill key={i} x={(a.x + c.x) / 2 + (s.dx ?? 0)} y={(a.y + c.y) / 2 + (s.dy ?? 0)} text={s.text ?? ''} tone={s.tone ?? 'paper'} size={s.size ?? 62} k={pop(s)} o={out(s)} />; })}
         </g>
         <rect y={L.h - (q.wide ? 230 : 560)} width={L.w} height={q.wide ? 230 : 560} fill="url(#shade)" />

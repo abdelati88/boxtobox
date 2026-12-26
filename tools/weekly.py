@@ -82,7 +82,7 @@ class Weekly:
         if not version or self.s.get('version') == version:
             return
         i = self.week_id(datetime.datetime.now(bot.CAIRO).date())
-        self.s['version'] = version
+        self.s['version'], self.s['bring'] = version, True              # worker.bring_back
         if self.written_partly(i) and i not in self.packs and i not in self.s['jobs']:
             self.s.setdefault('week_tries', {}).pop(i, None)
             self.s['week_wanted'], self.s['week_at'] = i, 0

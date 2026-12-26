@@ -344,6 +344,7 @@ class Auto(unittest.TestCase):
         t = topic.Topic(dict(facts=['He presses in 7 of 10 games'], pages=[], label='Press', club=None, opponent=None))
         say = lambda text: writer.check_numbers([dict(text=text)], t.allowed) + t.check_people(dict(people=[], lines=[dict(text=text)]))
         self.assertEqual([len(say(x)) for x in ('Two men guard the number ten.', 'He does it in 7 of 10 games.', 'Eight passes later he is free.', 'The number 8 runs 30 metres.')], [0, 0, 1, 1])
+        self.assertEqual([topic.is_role(x) for x in ('Left midfielder', 'Number 10', 'Centre back 2', 'Far-side winger', 'Dalot', 'White')], [True, True, True, True, False, False])
         self.assertEqual([match.article(x) for x in ('Chelsea FC', 'FC Barcelona', 'Bayer Leverkusen', 'A.C. Milan', 'Inter Milan', 'Hansa Rostock', None)], ['Chelsea F.C.', 'FC Barcelona', 'Bayer 04 Leverkusen', 'AC Milan', 'Inter Milan', 'Hansa Rostock', None])
 
     def test_a_press_stands_high(self):

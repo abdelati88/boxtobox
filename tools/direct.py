@@ -79,6 +79,11 @@ def project(cam, u, w, z=0.0, view=TALL):
     return view['cx'] + d @ r * k, view['cy'] - d @ up * k, k
 
 
+def big(k):
+    """How large a player is drawn when one metre is k pixels: from far away he shrinks only half as fast (the same as in Board.tsx)."""
+    return 24 - (24 - k) * .5 if k < 24 else k
+
+
 def out_of_picture(q):
     """Marked players that would be cut off or hidden behind his face. Returns [(item, who, second)]."""
     view, bad = WIDE if q['wide'] else TALL, []

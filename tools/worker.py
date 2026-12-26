@@ -189,9 +189,21 @@ class Factory(Analysts, Weekly):
     def on_sent(self, e):                            # n8n sent the morning card by itself
         now = self.waiting()
         if e['id'] in self.packs and not (now and now['id'] == e['id']):
+            if now and self.beats(self.packs[now['id']], dict(id=e['id'], status='sent')):
+                return self.move(e['id'], 'later')   # something newer was ready in the same minute, and he has it already
             if now and now['status'] == 'sent':
                 self.move(now['id'], 'later')
             self.move(e['id'], 'sent', voice=False)
+
+    def bring_back(self):
+        """The newest story that lost its place to an older one, although he never put it aside. He gets it once more, or as the next one."""
+        now, lost = self.waiting(), [j for j in self.shorts() if j['status'] == 'later' and not j['videos'] and not j.get('his') and self.packs[j['id']]['kind'] in NEWS]
+        best = max(lost, key=lambda j: self.packs[j['id']].get('day', ''), default=None)
+        if now and best and self.beats(self.packs[best['id']], now):
+            self.move(now['id'], 'later')
+            self.offer(self.packs[best['id']])
+        elif best and not now:                       # he has recorded the older one meanwhile
+            del self.s['jobs'][best['id']]
 
     def on_text(self, e):
         t = e['text'].strip().lower()
@@ -235,11 +247,11 @@ class Factory(Analysts, Weekly):
         if what == 'next':
             if j and j['status'] not in ('sent', 'retake'):
                 return
-            self.move(i, 'later')
+            self.move(i, 'later', his=True)
             self.offer(self.upcoming(without={i}) or pack)
         elif what == 'skip':
             if j and j['status'] in ('sent', 'retake'):
-                self.move(i, 'later')
+                self.move(i, 'later', his=True)
             self.line.say('ماشي. هبعتلك غيرها بكرة الساعة 9.')
         elif what == 'redo' and j and j['status'] == 'review':
             self.move(i, 'retake', wanted=None)
@@ -418,6 +430,10 @@ class Factory(Analysts, Weekly):
             with contextlib.suppress(Exception):
                 self.offer_update()
         self.packs = episodes()
+        if self.s.get('bring'):
+            self.bring_back()
+            self.s.pop('bring')
+            self.keep()
 
     def youtube_reminder(self, after=2 * 3600):
         """The key is here but the channel was never linked: say it once."""
