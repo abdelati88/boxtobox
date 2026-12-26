@@ -198,6 +198,7 @@ class Week(unittest.TestCase):
             self.assertTrue(all(p['seconds'] >= 5 and p['seconds'] % 5 == 0 for p in q['week']['parts']))                      # the page says how long each part and the whole video are
             self.f.move(short, 'sent')
             self.assertEqual(now()['id'], short)     # the episode of the day goes first
+            self.assertGreaterEqual(now()['short']['seconds'], 20)
             self.assertEqual(now(self.parts[3])['id'], self.parts[3])
             self.assertIn('youtube.com', now(self.parts[3])['part']['look'])
             self.assertEqual(post(self.parts[3]), 200)
