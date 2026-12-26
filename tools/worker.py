@@ -548,7 +548,7 @@ class Factory(Analysts, Weekly):
     # ---- after his approval
     def tidy(self, i):
         """Free the disk: the recordings and the finished videos stay, the work files go."""
-        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json', *(('episode.mp4',) if self.packs.get(i, {}).get('kind') == 'part' else ())):
+        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json', *(('episode.mp4', 'look.mp4') if self.packs.get(i, {}).get('kind') == 'part' else ())):
             for f in glob.glob(os.path.join(self.home, i, pattern)):
                 os.remove(f)
 
