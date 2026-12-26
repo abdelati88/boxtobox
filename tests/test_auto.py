@@ -50,9 +50,10 @@ def first():
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
-        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'), (writer, 'REFUSED'), (topic, 'ask'))]
+        self.old = [(m, k, getattr(m, k)) for m, k in ((match, 'ask'), (writer, 'ask'), (sources, 'verify'), (wiki, 'squad'), (wiki, 'recent'), (supply, 'MADE'), (worker, 'MADE'), (supply, 'used_goals'), (supply, 'worth'), (watch, 'HOME'), (watch, 'calmly'), (watch, 'refresh'), (writer, 'REFUSED'), (topic, 'ask'))]
         writer.REFUSED = os.path.join(self.dir, 'refused.json')
-        watch.HOME, watch.calmly = os.path.join(self.dir, 'watch'), lambda games, told=(), strict=False: watch.ideas()
+        self.read = []
+        watch.HOME, watch.calmly, watch.refresh = os.path.join(self.dir, 'watch'), lambda games, told=(), strict=False: watch.ideas(), lambda force=False: self.read.append(force)
         supply.MADE = worker.MADE = os.path.join(self.dir, 'made')
         with open(os.path.join(ROOT, 'tests', 'data', 'season.txt'), encoding='utf-8') as f:
             self.games = wiki.matches(None, 'Arsenal F.C.', f.read())
@@ -377,6 +378,7 @@ class Auto(unittest.TestCase):
             self.assertEqual(supply.told_topics(), ['How Chelsea wait for the press'])
             with self.assertRaises(supply.Nothing):
                 supply.run(['auto', '--left', '9'])  # one a day
+            self.assertEqual(self.read, [False])     # but the pages are read all day long
             self.answers(self.good)
             self.assertEqual(supply.run(['topic', 'How Napoli press'])['id'], 'topic-wait-for-the-pressb')              # but he may always ask for more
             with self.assertRaises(supply.Nothing):
