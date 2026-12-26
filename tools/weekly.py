@@ -46,7 +46,8 @@ class Weekly:
             return None
         pack = self.packs[j['id']]
         look = {f'{pack["id"]}-{k}': x['url'] for k, x in enumerate(pack['looks'], 2)}
-        return dict(id=j['id'], title=pack['title'], status=j['status'], parts=[dict(id=p['id'], name=n, status=p['status'], look=look.get(p['id'])) for p, n in zip(self.parts(j), pack['names'])])
+        long = lambda p: max(5, round(sum(len(x['text'].split()) for x in self.packs[p['id']]['lines']) / 2.3 / 5) * 5)        # seconds of talking, like tools/recorder.html
+        return dict(id=j['id'], title=pack['title'], status=j['status'], parts=[dict(id=p['id'], name=n, status=p['status'], seconds=long(p), look=look.get(p['id'])) for p, n in zip(self.parts(j), pack['names'])])
 
     # ---- a new video
     def week_due(self, now=None):
