@@ -105,6 +105,8 @@ def make_auto(left):
     options, why = [], 'today already has a new episode'
     if not made or made[-1][0] != today.isoformat():
         options, why = strongest(today, j, made[-1][1] if made else None), 'no finished match and no strong topic'
+    else:
+        watch.refresh()                              # the pages are read all day long, also when the episode of today is written
     for _, kind, x in options[:3]:                   # when one has no good pages, the next one gets its chance
         try:
             return dict(kind='match', id=make_match(only=x)) if kind == 'matches' else dict(kind='topic', id=make_topic(x))

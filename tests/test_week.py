@@ -195,6 +195,7 @@ class Week(unittest.TestCase):
             q = now()                                # nothing else is waiting: the first part
             self.assertEqual((q['id'], q['status'], q['title'], len(q['week']['parts'])), (self.parts[0], 'sent', 'البداية', 7))
             self.assertIsNone(q['short'])
+            self.assertTrue(all(p['seconds'] >= 5 and p['seconds'] % 5 == 0 for p in q['week']['parts']))                      # the page says how long each part and the whole video are
             self.f.move(short, 'sent')
             self.assertEqual(now()['id'], short)     # the episode of the day goes first
             self.assertEqual(now(self.parts[3])['id'], self.parts[3])
