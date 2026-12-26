@@ -83,8 +83,8 @@ const Goal: React.FC<{P: Proj; hit: number; at: number}> = ({P, hit, at}) => {
   return <g><path d={net.join('')} fill="none" stroke="#fffaf0" strokeWidth={1.5} opacity={0.42} />{post(P(-g, 0), P(-g, 0, h))}{post(P(g, 0), P(g, 0, h))}{post(P(-g, 0, h), P(g, 0, h))}</g>;
 };
 
-// Seen from far away the players would be too small for a phone, so they shrink only half as fast as the pitch (tools/direct.py `big` is the same).
-const big = (k: number) => (k < 24 ? 24 - (24 - k) * 0.5 : k);
+// Seen from far away the players would be too small for a phone, so there they shrink much less than the pitch (tools/direct.py `big` is the same).
+const big = (k: number) => (k < 36 ? 36 - (36 - k) * 0.4 : k);
 
 const Player: React.FC<{P: Proj; u: number; w: number; phase: number; speed: number; c: Kit; n: string; dim: number; kick: number; jump: number; el: number}> = ({P, u, w, phase, speed, c, n, dim, kick, jump, el}) => {
   const p = P(u, w), s = big(p.k) * 1.6, h = clamp(Math.cos((el * Math.PI) / 180) / Math.cos((34 * Math.PI) / 180), 0.72, 1.05);
