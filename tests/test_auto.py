@@ -42,6 +42,11 @@ def nulls(x, s):
     return [nulls(i, s['items']) for i in x] if s['type'] == 'array' else x
 
 
+def first():
+    """The episode that comes first, without the matches and topics that the repository brings: they are news for some days only."""
+    return next(i for i, p in worker.episodes().items() if p['kind'] == 'play' or os.path.exists(os.path.join(worker.MADE, i + '.json')))
+
+
 class Auto(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -368,7 +373,7 @@ class Auto(unittest.TestCase):
             self.answers(self.good)
             r = supply.run(['auto', '--left', '9'])
             self.assertEqual((r['kind'], r['id']), ('topic', 'topic-wait-for-the-press'))
-            self.assertEqual(list(worker.episodes())[0], r['id'])
+            self.assertEqual(first(), r['id'])
             self.assertEqual(supply.told_topics(), ['How Chelsea wait for the press'])
             with self.assertRaises(supply.Nothing):
                 supply.run(['auto', '--left', '9'])  # one a day
@@ -388,7 +393,7 @@ class Auto(unittest.TestCase):
         r = supply.run(['auto', '--left', '9'])
         self.assertEqual(r['kind'], 'match')
         self.assertIn(r['id'], worker.episodes())
-        self.assertEqual(list(worker.episodes())[0], r['id'])                                             # and it comes first
+        self.assertEqual(first(), r['id'])           # and it comes first
         with self.assertRaises(supply.Nothing):      # the same match is not told twice, and there are enough plays
             supply.run(['auto', '--left', '9'])
         self.assertEqual(supply.run(['match', 'Arsenal F.C.'])['id'], r['id'])                            # he asks for it: here it is, without writing it again
