@@ -96,6 +96,23 @@ class Week(unittest.TestCase):
         self.assertEqual(self.f.job(i)['status'], 'recorded')
         self.f.deliver(self.f.job(i), self.f.packs[i], dict(dict(status='ready', seconds=70, lines=[], unclear=[]), **r))
 
+    def test_the_first_part_is_a_sample(self):
+        self.f.offer_new_week()
+        film = os.path.join(self.dir, 'episode.mp4')
+        with open(film, 'w', encoding='utf-8') as f:
+            f.write('x')
+        self.record(self.parts[0])
+        self.built(self.parts[0], video=film)
+        name, caption, buttons = self.line.videos[-1]
+        self.assertEqual((name, buttons), ('episode.mp4', []))
+        self.assertIn('فاضل 6 أجزاء', caption)
+        self.record(self.parts[0])                   # the light was bad: he sees the new one too
+        self.built(self.parts[0], video=film)
+        self.assertEqual(len(self.line.videos), 2)
+        self.record(self.parts[1])                   # after that only the whole video
+        self.built(self.parts[1], video=film)
+        self.assertEqual(len(self.line.videos), 2)
+
     def press(self, data):
         self.seq += 1
         self.f.handle(dict(seq=self.seq, type='button', data=data))
