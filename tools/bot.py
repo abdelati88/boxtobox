@@ -130,10 +130,26 @@ def review(pack, r):
     return text
 
 
-def package(pack, chapters=None):
-    """Title and description for YouTube. `chapters` are there for the long video: YouTube makes a list out of them."""
+def credits(rows):
+    """Who took the photos: photographer, licence and link, every photo once."""
+    rows = list({r['link']: r for r in rows or ()}.values())
+    if not rows:
+        return ''
+    more = {r['licence']: r['licence_url'] for r in rows if r['licence_url']}
+    return 'Photos from Wikimedia Commons, all cropped:\n' + '\n'.join(f'{r["name"]}: {r["by"]}, {r["licence"]}, {r["link"]}' for r in rows) + ('\nLicences: ' + ', '.join(f'{k} {v}' for k, v in more.items()) if more else '')
+
+
+def package(pack, chapters=None, photos=()):
+    """Title and description for YouTube. `chapters` are there for the long video: YouTube makes a list out of them. `photos` are the credits from photos.picture().
+    YouTube takes 5000 bytes. If that is too little, our own text gets shorter, never the credits: the photographers have a right to them."""
     tags = ' '.join(pack['hashtags'])
     text = pack['description'] if not chapters else '\n\n'.join([pack['theme'], '\n'.join(chapters), pack['description'].removeprefix(pack['theme']).strip()])
+    thanks = credits(photos)
+    room, size = 4800 - len(f'\n\n{thanks}\n\n{tags}'.encode()), lambda t: len(t.encode())
+    if size(text) > room:
+        text = text.encode()[:max(0, room - 4)].decode(errors='ignore').rsplit(' ', 1)[0] + ' …'
+    if thanks:
+        text += '\n\n' + thanks
     return dict(title=pack['title'], description=f'{text}\n\n{tags}', hashtags=pack['hashtags'], language='en', short=not chapters)
 
 

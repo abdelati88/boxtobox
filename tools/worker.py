@@ -519,7 +519,7 @@ class Factory(Analysts, Weekly):
             os.makedirs(OUT, exist_ok=True)
             video = os.path.join(OUT, f'{i}_v{rev}.mp4')
             os.replace(r['video'], video)
-            save(video[:-4] + '.upload.json', bot.package(pack))
+            save(video[:-4] + '.upload.json', bot.package(pack, photos=r.get('photos')))
             self.hand_in(self.move(i, 'built', rev=rev, caption=bot.review(pack, r)))
         elif r['status'] == 'retake':
             self.move(i, 'retake', wanted=r['lines'] + r['unclear'])
@@ -550,7 +550,7 @@ class Factory(Analysts, Weekly):
     # ---- after his approval
     def tidy(self, i):
         """Free the disk: the recordings and the finished videos stay, the work files go."""
-        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json', *(('episode.mp4', 'look.mp4') if self.packs.get(i, {}).get('kind') == 'part' else ())):
+        for pattern in ('raw_*.wav', 'mix.wav', 'face.mp4', 'picture.mp4', 'props.json', 'photo_*.jpg', *(('episode.mp4', 'look.mp4') if self.packs.get(i, {}).get('kind') == 'part' else ())):
             for f in glob.glob(os.path.join(self.home, i, pattern)):
                 os.remove(f)
 
@@ -559,11 +559,12 @@ class Factory(Analysts, Weekly):
         self.move(i, 'approved')
         if pack['kind'] == 'week':
             self.tidy_week(j)
-            p = load(os.path.join(OUT, f'{i}_v{rev}.upload.json'))
         else:
             self.tidy(i)
-            p = bot.package(pack)
-        text = f'✅ اتوافق عليها.\n\n📌 العنوان:\n{p["title"]}\n\n📝 الوصف:\n{p["description"]}'
+        made = os.path.join(OUT, f'{i}_v{rev}.upload.json')                 # what YouTube gets, with the names of the photographers
+        p = load(made) if os.path.exists(made) else bot.package(pack)
+        said = p['description'] if len(p['description']) < 3300 else p['description'][:3200].rsplit('\n', 1)[0] + f'\n…\n(الوصف كامل على الماك: {made})'       # Telegram takes 4096 letters
+        text = f'✅ اتوافق عليها.\n\n📌 العنوان:\n{p["title"]}\n\n📝 الوصف:\n{said}'
         if os.path.exists(os.path.join(bot.CONFIG, 'youtube_token.json')):
             self.line.say(text, [[('🌍 انشر عام', f'pub:{i}:{rev}'), ('🔒 ارفع خاص', f'priv:{i}:{rev}')]])
         else:

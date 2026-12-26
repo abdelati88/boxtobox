@@ -12,6 +12,7 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
 import match
+import photos
 import rebuild
 import sources
 import stage
@@ -229,11 +230,11 @@ def episode(lead, today, taken=()):
         while name in taken:
             name += 'b'
         head = dict(id=name, kind='topic', title=q['title'], why=q['why'], description=t.about(q['lesson']), hashtags=['#football', '#soccer', '#tactics', *q['hashtags'][:2], '#shorts'], kits=m['kits'],
-                    sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=None, tag=t.label, credit=CREDIT, day=today.isoformat(), pages=t.pages, researched=t.d,
+                    sounds={p['name']: p['ipa'][:40] for p in q['people'] if p.get('ipa')}, score=None, tag=t.label, big=q['slug'].replace('-', ' '), credit=CREDIT, day=today.isoformat(), pages=t.pages, researched=t.d,
                     idea=dict(ar=lead['ar'], items=lead.get('items', [])))
         return match.directed(m, lambda: stage.make(q, m['scene'], m['moments'], m['acts'], head, ROOM, SECONDS))
     pack, _ = writer.write('topic', prompt(t), SCHEMA, build, t.text, t.allowed, names=True, more=t.check_people, shape=check_shape, but=OK, rounds=6)
-    return pack
+    return photos.remember(pack)
 
 
 # ---- the long video: one topic in five parts
@@ -374,7 +375,7 @@ def long_video(week, day, leads, made, folder=None):
         chapters.append(notes.get(f'chapter{k + 1}') or notes.put(f'chapter{k + 1}', write_chapter(k, t, plan, before, week)))
     pieces = [Piece(t, p) for p in plan['parts']]
     frame = notes.get('frame') or notes.put('frame', long.write_frame(pieces, plan, chapters, week, long.PART_WORDS, t.text, CREDIT, OK))
-    parts = [frame['opening'], *(c['pack'] for c in chapters), frame['end']]
+    parts = [photos.remember(p, t.d) for p in (frame['opening'], *(c['pack'] for c in chapters), frame['end'])]
     names = [p['name'] for p in plan['parts']]
     video = dict(id=week, kind='week', topic=t.d['subject'], day=day.isoformat(), title=plan['title'], why=plan['why'], theme=plan['theme'], thumb=plan['thumb'], parts=[p['id'] for p in parts],
                  names=['البداية', *(f'جزء {k + 1}: {n}' for k, n in enumerate(names)), 'النهاية'], chapters=['Intro', *names, 'What we learned'], description=t.about(plan['theme']),

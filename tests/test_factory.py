@@ -610,6 +610,7 @@ from test_auto import *  # noqa: the update button runs only this file, so it br
 from test_watch import *  # noqa
 from test_long import Long  # noqa
 from test_week import Week  # noqa
+from test_photos import Photos  # noqa
 
 if __name__ == '__main__':
     unittest.main()

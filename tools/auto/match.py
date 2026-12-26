@@ -6,6 +6,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..'), os.path.join(HERE, '..', 'plays')]
+import photos
 import rebuild
 import sources
 import stage
@@ -188,4 +189,4 @@ def episode(match, leads=(), without=()):
         return directed(m, lambda: stage.make(q, m['scene'], m['moments'], m['acts'], head))
 
     pack, _ = writer.write('match', writer.match_prompt(match, goal, g.text, g.d['unsure'], g.lines), writer.MATCH_SCHEMA, build, g.text, g.allowed, names=True, more=more)
-    return pack
+    return photos.remember(pack)

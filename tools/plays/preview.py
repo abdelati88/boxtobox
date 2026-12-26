@@ -7,7 +7,7 @@ import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path[:0] = [HERE, os.path.join(HERE, '..')]
-import direct
+import photos
 import speak
 from common import ROOT, load, run, save
 
@@ -17,8 +17,8 @@ def preview(episode, out, at=None, columns=8, width=300):
     if pack.get('wide'):
         columns, width = 4, 480
     tl = speak.pretend(pack)
-    props, info = direct.props(pack, tl)
     job = os.path.join(ROOT, 'jobs', 'preview-' + pack['id'])
+    props, info, _ = photos.picture(pack, tl, job, None if isinstance(episode, dict) else episode)
     save(os.path.join(job, 'props.json'), props, compact=True)
     if not at:                                       # two looks at every line, plus the key moment
         at = [t for i in range(len(pack['lines'])) for ws in [[w for w in tl['words'] if w['scene'] == i]] for t in (ws[0]['start'] + .35, ws[-1]['end'] - .05)] + ([tl['drop'] + .1] if tl['drop'] else []) + [tl['dur'] - .2]

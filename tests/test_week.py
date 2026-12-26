@@ -152,6 +152,8 @@ class Week(unittest.TestCase):
         self.assertFalse(self.f.build_one())         # not before he has recorded it
         self.record(self.parts[1])
         self.assertFalse(self.f.join_week())
+        for p in self.parts[:2]:                     # two parts have the same photo; the others were made before there were photos
+            save(os.path.join(self.f.home, p, 'photos.json'), [dict(name='Bruno', by='Ann', licence='CC BY 4.0', licence_url='https://cc.org/by', link='https://commons.wikimedia.org/?curid=5')])
         self.built(self.parts[1], unclear=[2], notes=['lips'])
         self.assertTrue(self.f.build_one())
         self.assertIn('👂 جول 1: Camello، سطر 2: United are losing', self.line.videos[-1][1])
@@ -175,6 +177,7 @@ class Week(unittest.TestCase):
             body = youtube_upload.build_body(json.load(f), 'public')['snippet']
         self.assertNotIn('#shorts', body['description'].lower())
         self.assertIn('6:00 What we learned', body['description'])
+        self.assertEqual(body['description'].count('Bruno: Ann, CC BY 4.0, https://commons.wikimedia.org/?curid=5'), 1)
 
     def test_the_page_shows_both(self):
         self.f.offer_new_week()
