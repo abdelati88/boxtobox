@@ -388,7 +388,7 @@ class Stage:
         size = s.get('size', 42)
         if s['k'] == 'label':
             x, y, k = pos(s['who'])
-            y = y + k * 1.25 if below else y - k * 3.3
+            y = y + direct.big(k) * 1.25 if below else y - direct.big(k) * 3.3
         else:
             a = pos(s.get('a') or s['who'])
             b = pos(s['b']) if s.get('b') else a

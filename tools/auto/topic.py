@@ -22,9 +22,15 @@ from stage import Bad
 
 CREDIT = 'An example, drawn from analysis articles. Not to scale'
 ROOM, SECONDS = (7, 10), (24, 54)                    # lines and seconds of a short one
-ROLES = {'goalkeeper', 'keeper', 'defender', 'centre back', 'center back', 'left centre back', 'right centre back', 'full-back', 'fullback', 'full back', 'left back', 'right back', 'wing-back', 'wing back', 'left wing-back',
-         'right wing-back', 'midfielder', 'holding midfielder', 'defensive midfielder', 'number 6', 'number 8', 'number 10', 'playmaker', 'winger', 'left winger', 'right winger', 'striker', 'forward', 'number 9', 'second striker',
-         'presser', 'free man', 'third man', 'runner', 'marker'}
+# a small player without a name is called after his job: "Left midfielder", "Number 10", "Free man 2"
+ROLE_WORDS = set("""left right near far first second third other extra spare free wide deep high inside outside inverted overlapping central centre center half holding defensive attacking advanced false box to the
+goalkeeper keeper sweeper defender centreback centerback full fullback wingback back wing winger side midfielder midfield pivot anchor playmaker number no no. six eight nine ten
+striker forward attacker poacher presser marker runner screener man player teammate opponent cover""".split())
+
+
+def is_role(name):
+    return all(w in ROLE_WORDS or w.isdigit() for w in re.split(r'[\s-]+', name.lower().strip()))
+
 
 PERSON = obj(id=TEXT, name=TEXT, ipa=maybe(TEXT), team=one_of('att', 'def'), pos=TEXT, stands=maybe(PLACE))
 STEP = obj(who=TEXT, do=one_of(*rebuild.PASS, *rebuild.CARRY, *rebuild.LAST), at=PLACE, to=maybe(PLACE), first_time=YES, wait=NUMBER, end=maybe(TEXT))
@@ -113,8 +119,8 @@ class Topic:
             rest = re.sub(r'\b(number|no\.?)\s+(\d+|six|eight|nine|ten)\b', ' ', x['text'], flags=re.I)
             out += [f'line {k}: the number {n} is in no fact. Remove it or use a number from the facts' for n in writer.numbers(rest) if n in (6, 8, 9, 10) and n not in self.known]
         for p in q['people']:
-            said, side = p['name'].strip().lower(), self.side(q, p['team'])
-            role = said in ROLES or re.sub(r'\s+\d+$', '', said) in ROLES                                # "Centre back 2" too
+            side = self.side(q, p['team'])
+            role = is_role(p['name'])
             squad = self.squads[side]
             p['number'] = '' if role else wiki.number(squad, p['name'])
             if role:
@@ -138,7 +144,7 @@ class Topic:
 
     @property
     def talkers(self):
-        return ', '.join(dict.fromkeys(x['name'] for x in self.d['idea'].get('items') or []))
+        return ', '.join(dict.fromkeys(x['name'] for x in self.d['idea'].get('items') or [] if x['name'].lower() not in self.sites.lower()))
 
     def about(self, first):
         """The text under the video."""
