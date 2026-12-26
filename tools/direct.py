@@ -80,8 +80,8 @@ def project(cam, u, w, z=0.0, view=TALL):
 
 
 def big(k):
-    """How large a player is drawn when one metre is k pixels: from far away he shrinks only half as fast (the same as in Board.tsx)."""
-    return 24 - (24 - k) * .5 if k < 24 else k
+    """How large a player is drawn when one metre is k pixels: from far away he shrinks much less than the pitch, or nobody would see him on a phone (the same as in Board.tsx)."""
+    return 36 - (36 - k) * .4 if k < 36 else k
 
 
 def out_of_picture(q):

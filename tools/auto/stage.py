@@ -428,6 +428,7 @@ class Stage:
                             cost += over(box, self.boxes(o, cam, m, odx, ody, obelow)[0], 14) * .5
                     for p in self.scene['players']:
                         x, y, k = direct.project(cam, *direct.at(p['p'], self.scene, m)[:2], view=self.view)
+                        k = direct.big(k)
                         body = (x - .55 * k, y - 2.6 * k, x + .55 * k, y + .2 * k)
                         loud = p['id'] in {w for z in self.show if z['k'] == 'ring' and z['line'] == s['line'] for w in (z.get('who'),)}
                         cost += over(box, body, 0) * (.05 if loud else .004)
