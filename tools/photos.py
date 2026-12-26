@@ -539,7 +539,7 @@ def light(q, who, a, b):
 def lit(q, tl, a, b):
     """He stays bright until the sentence with his name is over, or the picture shows another move."""
     line = next((w['scene'] for w in tl['words'] if w['end'] > a + .1), None)
-    end = min(max([b, *(w['end'] for w in tl['words'] if w['scene'] == line)]), q['dur'])
+    end = min(max([b, *(w['end'] + .35 for w in tl['words'] if w['scene'] == line)]), q['dur'])
     for i in range(int(a * FPS), min(int(end * FPS), q['frames'])) if q['set'] else ():
         if q['set'][i] != q['set'][int(a * FPS)]:
             return i / FPS
